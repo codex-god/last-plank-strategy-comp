@@ -282,11 +282,11 @@
   // ---------- guided first day (Mill Bend) ----------
   const ABBOT = 1 * S.W + 4; // E2
   const GUIDE = [
-    { say: 'Move the mouse over the map. Dashed blue tiles are where the river reaches tonight.' },
+    { say: 'Point at the map (on a touch screen, tap once). Dashed blue tiles are where the river reaches tonight.' },
     { say: 'A red ! marks a house the river takes tonight. Point at the Abbot house, E2.', tile: ABBOT },
     { say: 'Press 2 for a levee and point at tiles near the river. Orange = water pushed there instead, green = kept dry.' },
     { say: 'A levee only moves the water. Press 3 for a raft and click the Abbot house: if it floods, the raft floats 2 to the hill.', tile: ABBOT },
-    { say: 'Plank spent. Press Space to end the day and watch the river rise.' },
+    { say: 'Plank spent. Press Space or END DAY to end the day and watch the river rise.' },
   ];
   function guideDone() { try { return localStorage.getItem('lastplank.guided') === '1'; } catch (e) { return false; } }
   function updateGuide(dt) {
@@ -655,8 +655,14 @@
       text(USE_INFO[u].name.split(' ').pop(), x + 52, y + 28, 16, sel ? '#3a2a10' : '#fff3d6');
     });
     const tip = USE_INFO[G.use].tip;
-    wrap(tip, OX + 488, 568, 456, 16, '#cfd8e6');
+    wrap(tip, OX + 488, 568, 312, 16, '#cfd8e6');
+    const [bx, by, bw, bh] = ENDBTN, dusk = G.phase === 'dusk';
+    panel(dusk ? 'panelPressed' : 'panelBlue', bx, by, bw, bh);
+    text(dusk ? 'SKIP' : 'END DAY', bx + bw / 2, by + 10, 16, '#fff', 'center');
+    text('space', bx + bw / 2, by + 30, 16, '#d8e6ff', 'center');
   }
+  const ENDBTN = [824, 566, 120, 56];
+  const inBox = (p, b) => p.x >= b[0] && p.x < b[0] + b[2] && p.y >= b[1] && p.y < b[1] + b[3];
   function wrap(str, x, y, w, size, col) {
     ctx.font = size + 'px KMini';
     const words = str.split(' '); let line = '', yy = y;
@@ -1065,23 +1071,33 @@
     if (G.phase === 'title') for (let k = 0; k < window.MAPS.length; k++) { const [x, y, w, h] = CARD(k); if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h) G.titleHover = k; }
   });
   cv.addEventListener('mouseleave', () => { G.hover = -1; });
+  // touch only counts as a user gesture on release, so sound starts there
+  cv.addEventListener('pointerup', () => SND.unlock());
   cv.addEventListener('contextmenu', e => e.preventDefault());
-  cv.addEventListener('mousedown', e => {
+  // Pointer input: a mouse places on click and forecasts on hover. A finger has
+  // no hover, so the first tap on a tile shows its forecast and a second tap on
+  // the same tile places the plank.
+  cv.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse') e.preventDefault();
     cv.focus();
-    SND.unlock();
+    if (e.pointerType === 'mouse') SND.unlock();
     if (inMute(toView(e))) { SND.setMuted(!SND.muted); return; }
     if (G.phase === 'title') { titleClick(toView(e)); return; }
     if (G.paused) { G.paused = false; return; }
     const p = toView(e);
     if (G.phase === 'results') { resultsClick(p); return; }
     if (G.phase === 'dusk') { G.fast = true; return; }
+    if (inBox(p, ENDBTN)) { endDay(); return; }
+    if (inBox(p, [704 + 160, OY + MH - 48, 80, 32])) { G.showShadow = !G.showShadow; SND.play('switch'); return; }
     if (e.button === 2) { cycleUse(1); SND.play('click'); return; }
     for (let k = 0; k < S.USES.length; k++) {
       const x = OX + k * 120, y = 566;
       if (p.x >= x && p.x < x + 112 && p.y >= y && p.y < y + 56) { G.use = S.USES[k]; SND.play('click'); return; }
     }
     const i = tileAt(p);
-    if (i >= 0) place(i);
+    if (i < 0) return;
+    if (e.pointerType !== 'mouse' && G.hover !== i) { G.hover = i; SND.play('click', { vol: 0.4 }); return; }
+    place(i);
   });
   window.addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
