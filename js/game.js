@@ -75,7 +75,7 @@
   const G = {
     mapIndex: 0, map: null, hover: -1, t: 0, deco: [],
     phase: 'plan', day: 1, placements: [], use: 'bridge', st: null, planks: 1, msg: '', msgT: 0,
-    result: null,
+    result: null, dusk: null, campers: [], floats: [], card: null, fast: false,
   };
 
   function startMap(k) {
@@ -83,6 +83,8 @@
     G.map = S.parseMap(window.MAPS[k]);
     G.deco = makeDeco(G.map);
     G.day = 1; G.placements = []; G.phase = 'plan'; G.result = null;
+    G.dusk = null; G.campers = []; G.floats = []; G.fast = false;
+    G.card = { t: 0, title: 'DAY 1', sub: 'The river brings ' + G.map.crest[0] + ' tiles of water tonight' };
     refresh();
   }
 
@@ -121,12 +123,82 @@
     G.placements.splice(G.placements.lastIndexOf(t[t.length - 1]), 1);
     refresh();
   }
+  const FOLK = [85, 86, 87, 88, 98, 99, 100, 109, 112, 97];
   function endDay() {
     if (G.phase !== 'plan') return;
+    const run = S.run(G.map, G.placements, G.day);
+    const rec = run.days[G.day - 1];
+    const prev = G.st.wet;
+    const newTiles = rec.order.filter(i => !prev[i]);
+    const dryTiles = [];
+    for (let i = 0; i < S.N; i++) if (prev[i] && !rec.wet[i] && G.map.h[i] !== S.RIVER) dryTiles.push(i);
+    const walkers = rec.walked.map((w, k) => ({ house: w.house, path: w.path, start: 0.25 + k * 0.18, sprite: FOLK[w.house % FOLK.length], done: false }));
+    const walkEnd = walkers.reduce((m, w) => Math.max(m, w.start + (w.path.length - 1) / WALK_SPEED), 0.4);
+    const floodStart = walkEnd + 0.3, floodDur = Math.min(2.2, 0.5 + newTiles.length * 0.06);
+    G.dusk = {
+      t: 0, rec, prev, newTiles, dryTiles, walkers, floodStart, floodDur, revealed: new Uint8Array(S.N),
+      sunk: new Set(), rafts: [], end: floodStart + floodDur + 0.9, struct: S.structures(G.map, G.placements),
+    };
+    G.phase = 'dusk';
+  }
+  const WALK_SPEED = 7;
+  function nearestHill(i) {
+    let best = -1, bd = 1e9;
+    for (let j = 0; j < S.N; j++) if (G.map.h[j] === S.HILL) {
+      const d = Math.abs(j % S.W - i % S.W) + Math.abs(Math.floor(j / S.W) - Math.floor(i / S.W));
+      if (d < bd) { bd = d; best = j; }
+    }
+    return best;
+  }
+  function updateDusk(dt) {
+    const D = G.dusk; if (!D) return;
+    D.t += dt * (G.fast ? 4 : 1);
+    for (const w of D.walkers) {
+      if (!w.left && D.t >= w.start) { w.left = true; float(tileX(w.house >= 0 ? G.map.houses[w.house].i : 0) + T / 2, tileY(G.map.houses[w.house].i), '+' + G.map.houses[w.house].people + ' safe', '#9be38f'); }
+      if (!w.done && D.t >= w.start + (w.path.length - 1) / WALK_SPEED) { w.done = true; G.campers.push({ i: campSpot(w.path[w.path.length - 1]), sprite: w.sprite, k: G.campers.length }); }
+    }
+    if (D.t >= D.floodStart) {
+      const f = Math.min(1, (D.t - D.floodStart) / D.floodDur);
+      const n = Math.floor(f * D.newTiles.length + 1e-6);
+      for (let k = 0; k < n; k++) {
+        const i = D.newTiles[k];
+        if (D.revealed[i]) continue;
+        D.revealed[i] = 1;
+        const hs = G.map.houseAt[i];
+        if (hs >= 0 && D.rec.drowned.includes(hs)) { D.sunk.add(hs); float(tileX(i) + T / 2, tileY(i), '-' + G.map.houses[hs].people, '#ff8a7a'); }
+        if (hs >= 0 && D.rec.rafted.includes(hs)) {
+          const H = G.map.houses[hs];
+          D.rafts.push({ from: i, to: nearestHill(i), t0: D.t, hs });
+          float(tileX(i) + T / 2, tileY(i), '+' + Math.min(S.RAFT_SEATS, H.people) + ' rafted', '#9be38f');
+          if (H.people > S.RAFT_SEATS) float(tileX(i) + T / 2, tileY(i) + 18, '-' + (H.people - S.RAFT_SEATS), '#ff8a7a');
+        }
+      }
+    }
+    if (D.t >= D.end) finishDusk();
+  }
+  function finishDusk() {
+    const D = G.dusk;
+    for (const r of D.rafts) G.campers.push({ i: campSpot(r.to), sprite: FOLK[r.hs % FOLK.length], k: G.campers.length, raft: true });
+    G.dusk = null; G.fast = false;
     if (G.day >= S.DAYS) { G.phase = 'over'; G.result = S.run(G.map, G.placements); return; }
     G.day++;
+    G.phase = 'plan';
     refresh();
+    G.card = { t: 0, title: 'DAY ' + G.day, sub: 'The river brings ' + G.map.crest[G.day - 1] + ' tiles of water tonight' };
   }
+  // spread families over the hill: the free hill tile nearest to where they arrive
+  function campSpot(i) {
+    const used = new Map();
+    for (const c of G.campers) used.set(c.i, (used.get(c.i) || 0) + 1);
+    let best = i, bd = 1e9;
+    for (let j = 0; j < S.N; j++) if (G.map.h[j] === S.HILL) {
+      const d = Math.abs(j % S.W - i % S.W) + Math.abs(Math.floor(j / S.W) - Math.floor(i / S.W)) + 3 * (used.get(j) || 0);
+      if (d < bd) { bd = d; best = j; }
+    }
+    return best;
+  }
+  function float(x, y, str, col) { G.floats.push({ x, y, str, col, t: 0 }); }
+
   function cycleUse(dir) {
     const k = S.USES.indexOf(G.use);
     G.use = S.USES[(k + dir + S.USES.length) % S.USES.length];
@@ -332,16 +404,91 @@
     return yy + size + 4;
   }
 
+  function drawDuskWater(D) {
+    const fadeOut = Math.max(0, 1 - Math.max(0, D.t - D.floodStart) / 0.6);
+    for (let i = 0; i < S.N; i++) {
+      if (G.map.h[i] === S.RIVER) continue;
+      if (D.prev[i] && D.rec.wet[i]) drawWater(i, 0.82, 1);
+      else if (D.prev[i]) drawWater(i, 0.82 * fadeOut, 1);
+    }
+    const f = Math.min(1, Math.max(0, (D.t - D.floodStart) / D.floodDur)) * D.newTiles.length;
+    for (let k = 0; k < D.newTiles.length; k++) {
+      const a = Math.max(0, Math.min(1, f - k));
+      if (a > 0) drawWater(D.newTiles[k], 0.82 * a, 1);
+    }
+  }
+  function drawDuskHouses(D) {
+    const status = G.st.status;
+    for (const hs of G.map.houses) {
+      const x = tileX(hs.i), y = tileY(hs.i), st = status[hs.id];
+      const walker = D.walkers.find(w => w.house === hs.id);
+      if (st === 'lost' || D.sunk.has(hs.id)) {
+        spr('town', hs.id % 2 ? 63 : 67, x, y + 10, T, 0.35); continue;
+      }
+      spr('town', hs.id % 2 ? 63 : 67, x, y);
+      if (st === 'home' && !(walker && walker.left) && !D.rafts.some(r => r.hs === hs.id)) badge(x + T - 14, y - 2, String(hs.people), '#ffe9a8');
+      else badge(x + T - 14, y - 2, 'v', '#9be38f');
+    }
+    for (const r of D.rafts) {
+      const k = Math.min(1, (D.t - r.t0) / 1.2), e = k * k * (3 - 2 * k);
+      const x = tileX(r.from) + (tileX(r.to) - tileX(r.from)) * e, y = tileY(r.from) + (tileY(r.to) - tileY(r.from)) * e;
+      spr('dungeon', 66, x + 4, y + 14 + Math.sin(G.t * 6) * 2, 40);
+      spr('dungeon', FOLK[r.hs % FOLK.length], x + 8, y + 2, 32);
+    }
+  }
+  function drawWalkers(D) {
+    for (const w of D.walkers) {
+      if (!w.left || w.done) continue;
+      const pos = (D.t - w.start) * WALK_SPEED, k = Math.min(w.path.length - 1, Math.floor(pos)), f = pos - k;
+      const a = w.path[k], b = w.path[Math.min(w.path.length - 1, k + 1)];
+      const x = tileX(a) + (tileX(b) - tileX(a)) * f, y = tileY(a) + (tileY(b) - tileY(a)) * f;
+      const hop = Math.abs(Math.sin(pos * Math.PI)) * 6;
+      spr('dungeon', w.sprite, x + 8, y + 6 - hop, 32);
+    }
+  }
+  function drawCampers() {
+    for (const c of G.campers) {
+      const ox = (c.k * 13) % 24, oy = (c.k * 7) % 14;
+      spr('dungeon', c.sprite, tileX(c.i) + 4 + ox, tileY(c.i) + 4 + oy + Math.sin(G.t * 3 + c.k) * 1.5, 28);
+    }
+  }
+  function drawFloats() {
+    for (const f of G.floats) {
+      const a = Math.max(0, 1 - f.t / 1.6);
+      ctx.globalAlpha = a;
+      text(f.str, f.x, f.y - f.t * 28, 16, f.col, 'center');
+      ctx.globalAlpha = 1;
+    }
+  }
+  function drawCard() {
+    const c = G.card; if (!c) return;
+    const a = c.t < 0.25 ? c.t / 0.25 : c.t > 1.5 ? Math.max(0, 1 - (c.t - 1.5) / 0.4) : 1;
+    ctx.globalAlpha = a;
+    panel('panel', OX + MW / 2 - 190, OY + MH / 2 - 56, 380, 104);
+    text(c.title, OX + MW / 2, OY + MH / 2 - 40, 32, '#ffe9a8', 'center');
+    text(c.sub, OX + MW / 2, OY + MH / 2 + 6, 16, '#fff3d6', 'center');
+    ctx.globalAlpha = 1;
+  }
+
   function render() {
     ctx.fillStyle = '#1b1f2a'; ctx.fillRect(0, 0, VW, VH);
     if (!G.map) return;
+    const D = G.dusk;
     const st = G.phase === 'over' ? { wet: G.result.finalWet, struct: S.structures(G.map, G.placements), status: G.result.status } : G.st;
+    const struct = D ? D.struct : st.struct;
     drawTerrain(G.map);
-    for (let i = 0; i < S.N; i++) if (G.deco[i] >= 0 && !st.struct[i]) spr('town', G.deco[i], tileX(i), tileY(i));
-    drawStanding(G.map, st.wet);
-    drawStructures(G.map, st.struct);
+    for (let i = 0; i < S.N; i++) if (G.deco[i] >= 0 && !struct[i]) spr('town', G.deco[i], tileX(i), tileY(i));
+    if (D) drawDuskWater(D); else drawStanding(G.map, st.wet);
+    drawStructures(G.map, struct);
     drawFires(G.day);
-    drawHousesState(G.map, st.status, st.wet);
+    if (D) drawDuskHouses(D); else drawHousesState(G.map, st.status, st.wet);
+    drawCampers();
+    if (D) drawWalkers(D);
+    if (D) {
+      const a = Math.min(0.32, D.t * 0.4) * (D.t > D.end - 0.5 ? Math.max(0, (D.end - D.t) / 0.5) : 1);
+      ctx.fillStyle = 'rgba(12,18,48,' + a + ')'; ctx.fillRect(OX, OY, MW, MH);
+    }
+    drawFloats();
     drawGridLabels();
     drawHover();
     text('LAST PLANK', OX, 16, 32, '#ffe9a8');
@@ -350,6 +497,7 @@
     drawUseBar();
     if (G.msgT > 0) text(G.msg, OX + MW / 2, OY + MH - 30, 16, '#ffd27a', 'center');
     else if (G.hover >= 0) text(describeTile(G.hover), OX + 4, OY + MH - 24, 16, '#fff3d6');
+    drawCard();
     if (G.phase === 'over') {
       ctx.fillStyle = 'rgba(10,14,24,0.7)'; ctx.fillRect(OX, OY, MW, MH);
       text('THE CREST HAS PASSED', OX + MW / 2, OY + 180, 32, '#ffe9a8', 'center');
@@ -384,7 +532,7 @@
   });
   window.addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
-    if (k === ' ' || k === 'enter') { e.preventDefault(); endDay(); }
+    if (k === ' ' || k === 'enter') { e.preventDefault(); if (G.phase === 'dusk') G.fast = true; else endDay(); }
     else if (k >= '1' && k <= '4') G.use = S.USES[+k - 1];
     else if (k === 'q') cycleUse(-1);
     else if (k === 'e') cycleUse(1);
@@ -399,6 +547,10 @@
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     G.t += dt;
     if (G.msgT > 0) G.msgT -= dt;
+    updateDusk(dt);
+    for (const f of G.floats) f.t += dt;
+    G.floats = G.floats.filter(f => f.t < 1.6);
+    if (G.card) { G.card.t += dt; if (G.card.t > 1.9) G.card = null; }
     render();
     requestAnimationFrame(frame);
   }
