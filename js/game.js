@@ -223,7 +223,7 @@
   }
   function updateDusk(dt) {
     const D = G.dusk; if (!D) return;
-    D.t += dt * (G.fast ? 4 : 1);
+    D.t += dt * (G.fast ? 5 : G.day > 1 ? 2.2 : 1); // the first night plays slow, later ones brisk
     for (const w of D.walkers) {
       if (!w.left && D.t >= w.start) { w.left = true; SND.play('safe', { vol: 0.7, delay: 0.05 }); float(tileX(w.house >= 0 ? G.map.houses[w.house].i : 0) + T / 2, tileY(G.map.houses[w.house].i), '+' + G.map.houses[w.house].people + ' safe', '#9be38f'); }
       if (!w.done && D.t >= w.start + (w.path.length - 1) / WALK_SPEED) { w.done = true; G.campers.push({ i: campSpot(w.path[w.path.length - 1]), sprite: w.sprite, k: G.campers.length }); }
@@ -641,7 +641,8 @@
     text('YOU ' + (tot - lost), px + 16, py + MH - 66, 16, '#ffe9a8');
     text(G.shadowRun ? 'SHADOW ' + shadowNotLost(G.day - 1) : 'SHADOW ...', px + pw - 16, py + MH - 66, 16, '#d6b8ff', 'right');
     const risk = G.phase === 'plan' && G.base ? atRisk(G.base) : 0;
-    text('AT RISK TONIGHT ' + risk, px + 16, py + MH - 40, 16, risk ? '#ff9a8a' : '#9be38f');
+    if (G.phase === 'dusk') text('THE RIVER IS RISING', px + 16, py + MH - 40, 16, '#9fd8ff');
+    else text('AT RISK TONIGHT ' + risk, px + 16, py + MH - 40, 16, risk ? '#ff9a8a' : '#9be38f');
     text('TAB', px + pw - 16, py + MH - 40, 16, G.showShadow ? '#fff' : '#a88c66', 'right');
   }
 
@@ -782,6 +783,7 @@
     drawHover();
     if (G.heights) drawHeights();
     text('LAST PLANK', OX, 12, 32, '#ffe9a8');
+    if (G.phase === 'dusk' && !G.fast) text(G.day > 1 ? 'SPACE OR CLICK: SKIP AHEAD' : 'NIGHT FALLS.  SPACE OR CLICK: SKIP AHEAD', 220, 18, 16, '#9fb0c8');
     if (G.guide) drawGuide();
     else if (G.phase === 'plan' && !G.card) {
       const tip = G.mapIndex === 0 && G.day <= TIPS.length && G.hover < 0 ? TIPS[G.day - 1] : null;
@@ -1072,6 +1074,7 @@
     if (G.paused) { G.paused = false; return; }
     const p = toView(e);
     if (G.phase === 'results') { resultsClick(p); return; }
+    if (G.phase === 'dusk') { G.fast = true; return; }
     if (e.button === 2) { cycleUse(1); SND.play('click'); return; }
     for (let k = 0; k < S.USES.length; k++) {
       const x = OX + k * 120, y = 566;
