@@ -79,6 +79,7 @@
   const G = {
     mapIndex: 0, map: null, hover: -1, t: 0, deco: [],
     phase: 'plan', day: 1, placements: [], use: 'bridge', st: null, planks: 1, msg: '', msgT: 0,
+    parts: [], shake: 0, pops: {}, rain: [], rainK: 0.4,
     result: null, shadow: null, shadowRun: null, showShadow: false, dusk: null, campers: [], floats: [], card: null, fast: false,
   };
 
@@ -150,6 +151,7 @@
     if (!S.canPlace(G.map, G.st, G.use, i)) { SND.play('error', { vol: 0.6 }); say(whyNot(G.use, i)); return false; }
     G.placements.push({ day: G.day, use: G.use, i });
     refresh();
+    woodBurst(i); G.shake = Math.max(G.shake, 3);
     if (G.use === 'bridge' || G.use === 'levee') { SND.play('hammer' + (1 + (i % 3)), { vary: 0.1 }); SND.play('hammer' + (1 + ((i + 1) % 3)), { vary: 0.1, delay: 0.16, vol: 0.8 }); }
     else if (G.use === 'raft') SND.play('plank', { vary: 0.1 });
     else { SND.whoosh(); SND.play('thud', { vol: 0.5 }); }
@@ -191,6 +193,8 @@
       sunk: new Set(), rafts: [], end: floodStart + floodDur + 0.9, struct: S.structures(G.map, G.placements),
     };
     G.phase = 'dusk';
+    G.rainK = Math.min(1, 0.5 + G.map.crest[G.day - 1] / 60);
+    if (G.map.crest[G.day - 1] === Math.max.apply(null, G.map.crest)) { G.shake = 10; say('The crest arrives tonight.'); }
     SND.play('bell', { vol: 0.55 });
     SND.rainLevel(0.11);
   }
@@ -219,8 +223,8 @@
         if (D.revealed[i]) continue;
         D.revealed[i] = 1;
         const hs = G.map.houseAt[i];
-        SND.splash(false);
-        if (hs >= 0 && D.rec.drowned.includes(hs)) { D.sunk.add(hs); SND.splash(true); SND.play('drown', { vol: 0.45, gap: 1.5 }); float(tileX(i) + T / 2, tileY(i), '-' + G.map.houses[hs].people, '#ff8a7a'); }
+        SND.splash(false); ring(i, false);
+        if (hs >= 0 && D.rec.drowned.includes(hs)) { D.sunk.add(hs); SND.splash(true); ring(i, true); G.shake = Math.max(G.shake, 7); SND.play('drown', { vol: 0.45, gap: 1.5 }); float(tileX(i) + T / 2, tileY(i), '-' + G.map.houses[hs].people, '#ff8a7a'); }
         if (hs >= 0 && D.rec.rafted.includes(hs)) {
           const H = G.map.houses[hs];
           D.rafts.push({ from: i, to: nearestHill(i), t0: D.t, hs });
@@ -243,6 +247,7 @@
     const mine = savedBy(G.runSoFar, G.day - 1), sh = shadowSaved(G.day - 1);
     const sp = shadowPlanks(G.day - 1).map(p => USE_INFO[p.use].name.toLowerCase() + (p.use === 'fire' ? '' : ' on ' + S.coord(p.i))).join(' and ');
     SND.play('dawn', { vol: 0.6 });
+    G.rainK = Math.min(1, 0.2 + G.map.crest[G.day - 1] / 80);
     SND.rainLevel(0.05 + 0.012 * G.map.crest[G.day - 1] / 4);
     G.card = { t: 0, title: 'DAY ' + G.day, sub: 'The river brings ' + G.map.crest[G.day - 1] + ' tiles of water tonight',
       sub2: 'You ' + mine + ' safe  /  Shadow ' + sh + ' safe', sub3: sp ? 'Yesterday the shadow spent its plank: ' + sp : '' };
@@ -284,6 +289,72 @@
 
   const tileX = i => OX + (i % S.W) * T;
   const tileY = i => OY + Math.floor(i / S.W) * T;
+
+  // ---------- effects ----------
+  function woodBurst(i) {
+    const cx = tileX(i) + T / 2, cy = tileY(i) + T / 2;
+    for (let k = 0; k < 12; k++) {
+      const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 140;
+      G.parts.push({ kind: 'chip', x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, t: 0, life: 0.7 + Math.random() * 0.4,
+        sx: 16 * (79 % 12) + Math.floor(Math.random() * 12), sy: 16 * Math.floor(79 / 12) + 4 + Math.floor(Math.random() * 8), r: Math.random() * 6, vr: (Math.random() - 0.5) * 14 });
+    }
+    G.pops[i] = 0;
+  }
+  function ring(i, big) {
+    G.parts.push({ kind: 'ring', x: tileX(i) + T / 2, y: tileY(i) + T / 2, t: 0, life: big ? 0.9 : 0.5, size: big ? 90 : 46 });
+    if (big) for (let k = 0; k < 8; k++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, v = 90 + Math.random() * 120;
+      G.parts.push({ kind: 'drop', x: tileX(i) + T / 2, y: tileY(i) + T / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, life: 0.6 });
+    }
+  }
+  function smoke(x, y) {
+    G.parts.push({ kind: 'smoke', x: x + (Math.random() - 0.5) * 10, y, vx: (Math.random() - 0.5) * 10 + 8, vy: -30 - Math.random() * 20, t: 0, life: 1.6 + Math.random() * 0.6, r: Math.random() * 6 });
+  }
+  function updateFx(dt) {
+    for (const p of G.parts) {
+      p.t += dt;
+      if (p.kind === 'chip' || p.kind === 'drop') { p.vy += 520 * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.r !== undefined) p.r += p.vr * dt; }
+      if (p.kind === 'smoke') { p.x += p.vx * dt; p.y += p.vy * dt; }
+    }
+    G.parts = G.parts.filter(p => p.t < p.life);
+    for (const k in G.pops) { G.pops[k] += dt; if (G.pops[k] > 0.4) delete G.pops[k]; }
+    G.shake = Math.max(0, G.shake - dt * 18);
+    if (G.phase === 'plan' || G.phase === 'dusk') {
+      for (const p of G.placements) if (p.use === 'fire' && p.day === G.day && Math.random() < dt * 6) smoke(tileX(p.i) + T / 2, tileY(p.i) - 10);
+    }
+    // rain
+    const want = Math.floor(40 + 140 * G.rainK);
+    while (G.rain.length < want) G.rain.push({ x: Math.random() * VW, y: Math.random() * VH, v: 500 + Math.random() * 300 });
+    if (G.rain.length > want) G.rain.length = want;
+    for (const r of G.rain) { r.y += r.v * dt; r.x -= r.v * 0.22 * dt; if (r.y > VH) { r.y = -10; r.x = Math.random() * (VW + 100); } }
+  }
+  function drawFx() {
+    for (const p of G.parts) {
+      const f = p.t / p.life;
+      if (p.kind === 'chip') {
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.globalAlpha = 1 - f * f;
+        ctx.drawImage(IMG.dungeon, p.sx, p.sy, 4, 3, -6, -4, 12, 9);
+        ctx.restore();
+      } else if (p.kind === 'ring' && G.ringImg) {
+        const s = p.size * (0.3 + 0.7 * f);
+        ctx.globalAlpha = 0.8 * (1 - f); ctx.drawImage(G.ringImg, p.x - s / 2, p.y - s / 2, s, s); ctx.globalAlpha = 1;
+      } else if (p.kind === 'drop' && G.ringImg) {
+        ctx.globalAlpha = 1 - f; ctx.drawImage(G.ringImg, p.x - 4, p.y - 4, 8, 8); ctx.globalAlpha = 1;
+      } else if (p.kind === 'smoke' && G.smokeImg) {
+        const s = 20 + 40 * f;
+        ctx.globalAlpha = 0.45 * (1 - f); ctx.drawImage(G.smokeImg, p.x - s / 2, p.y - s / 2, s, s); ctx.globalAlpha = 1;
+      }
+    }
+  }
+  function drawRain() {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(OX, OY, MW, MH); ctx.clip();
+    ctx.strokeStyle = 'rgba(200,225,255,0.28)'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const r of G.rain) { ctx.moveTo(r.x, r.y); ctx.lineTo(r.x - 4, r.y + 16); }
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // ---------- drawing ----------
   const SHADE = { 1: 'rgba(25,45,60,0.42)', 2: 'rgba(30,50,20,0.2)', 3: 'rgba(0,0,0,0)', 4: 'rgba(255,250,200,0.10)', 5: 'rgba(255,250,200,0.18)' };
@@ -437,6 +508,11 @@
     for (let i = 0; i < S.N; i++) {
       const s = struct[i]; if (!s) continue;
       const x = tileX(i), y = tileY(i);
+      const pop = G.pops[i] !== undefined && ctx === mainCtx ? G.pops[i] : -1;
+      if (pop >= 0) {
+        const k = 1 + 0.35 * Math.sin(Math.min(1, pop / 0.4) * Math.PI) ;
+        ctx.save(); ctx.translate(x + T / 2, y + T / 2); ctx.scale(k, k); ctx.translate(-x - T / 2, -y - T / 2);
+      }
       if (s === 'bridge') {
         const horiz = (i % S.W > 0 && struct[i - 1] === 'bridge') || (i % S.W < S.W - 1 && struct[i + 1] === 'bridge') ||
           !((i >= S.W && struct[i - S.W] === 'bridge') || (i < S.N - S.W && struct[i + S.W] === 'bridge'));
@@ -446,6 +522,7 @@
       } else if (s === 'raft') {
         spr('dungeon', 66, x + T / 2, y + T / 2, T / 2, alpha);
       }
+      if (pop >= 0) ctx.restore();
     }
   }
 
@@ -625,6 +702,8 @@
     const D = G.dusk;
     if (G.phase === 'results') { drawResults(); return; }
     const st = G.st;
+    ctx.save();
+    if (G.shake > 0) ctx.translate((Math.random() - 0.5) * G.shake, (Math.random() - 0.5) * G.shake);
     const struct = D ? D.struct : st.struct;
     drawTerrain(G.map);
     for (let i = 0; i < S.N; i++) if (G.deco[i] >= 0 && !struct[i]) spr('town', G.deco[i], tileX(i), tileY(i));
@@ -638,7 +717,10 @@
       const a = Math.min(0.32, D.t * 0.4) * (D.t > D.end - 0.5 ? Math.max(0, (D.end - D.t) / 0.5) : 1);
       ctx.fillStyle = 'rgba(12,18,48,' + a + ')'; ctx.fillRect(OX, OY, MW, MH);
     }
+    drawFx();
+    drawRain();
     drawFloats();
+    ctx.restore();
     drawGridLabels();
     if (!G.showShadow) drawForecast();
     drawShadow();
@@ -885,6 +967,7 @@
     G.t += dt;
     if (G.msgT > 0) G.msgT -= dt;
     updateDusk(dt);
+    updateFx(dt);
     updateResults(dt);
     for (const f of G.floats) f.t += dt;
     G.floats = G.floats.filter(f => f.t < 1.6);
@@ -902,5 +985,7 @@
   }
   loadImages().then(() => {
     if (IMG.star) G.goldStar = tint(IMG.star, '#ffd24a');
-    if (IMG.flame) G.fireFlame = tint(IMG.flame, '#ff9a3c'); startMap(0); requestAnimationFrame(frame); });
+    if (IMG.flame) G.fireFlame = tint(IMG.flame, '#ff9a3c');
+    if (IMG.circle) G.ringImg = tint(IMG.circle, '#d8efff');
+    if (IMG.smoke) G.smokeImg = tint(IMG.smoke, '#8a8f9a'); startMap(0); requestAnimationFrame(frame); });
 })();
