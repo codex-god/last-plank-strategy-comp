@@ -166,9 +166,10 @@
     }
     return pl;
   }
-  function fromDef(map) {
-    if (!map.def.shadow) return null;
-    return map.def.shadow.map(([day, use, c]) => ({ day, use, i: (+c.slice(1) - 1) * S.W + S.COLS.indexOf(c[0]) }));
+  function fromDef(map, key) {
+    const list = map.def[key || 'shadow'];
+    if (!list) return null;
+    return list.map(([day, use, c]) => ({ day, use, i: (+c.slice(1) - 1) * S.W + S.COLS.indexOf(c[0]) }));
   }
 
   root.Planner = { prune, fromDef, candidates, shadowPlan, bestSwap, plankValues, replaySwap, fireTile };

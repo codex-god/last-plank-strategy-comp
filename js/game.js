@@ -813,7 +813,9 @@
     G.bestKnown = Math.max(G.map.def.best || 0, sh);
     G.stars = mine * 2 < tot ? 0 : mine < sh ? 1 : mine < G.bestKnown ? 2 : 3;
     G.scrub = 1; G.scrubT = 0; G.scrubAuto = true;
-    G.diag = null;
+    G.diag = null; G.viewBest = false;
+    G.bestPlan = window.Planner.fromDef(G.map, 'bestWeek') || G.shadow;
+    G.bestRun = S.run(G.map, G.bestPlan);
     try {
       const key = 'lastplank.stars.' + G.mapIndex;
       if (G.stars > (+localStorage.getItem(key) || 0)) localStorage.setItem(key, String(G.stars));
@@ -876,6 +878,9 @@
     let sk = 0; sv.forEach((v, n) => { if (v > sv[sk]) sk = n; });
     const sp = G.shadow[sk];
     if (sp && sv[sk] > 0) lines.push((sh > mine ? 'The shadow won with ' : 'The shadow leaned on ') + 'its day ' + sp.day + ' ' + useWord(sp.use) + (sp.use === 'fire' ? '' : ' on ' + S.coord(sp.i)) + ', worth ' + sv[sk] + ' people.');
+    const bk = G.bestRun.saved;
+    lines.push(mine >= bk ? 'You matched the best week anyone has found here (' + bk + ' safe). Press B to compare it with yours.'
+      : 'Second run? The best known week saves ' + bk + '. Press B to watch it night by night.');
     return lines;
   }
 
@@ -897,7 +902,16 @@
     ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.strokeRect(x - 2, y - 2, MW / 2 + 4, MH / 2 + 4);
     text(label, x, y - 22, 16, col);
   }
-  const RB = { retry: [16, 572, 200, 52], next: [232, 572, 240, 52] };
+  const RB = { retry: [16, 572, 180, 52], next: [208, 572, 220, 52], best: [440, 572, 260, 52] };
+  const BEST_COL = '#ffd24a';
+  // the right-hand timeline: the shadow's week, or the best week known
+  function rightWeek() {
+    return G.viewBest ? { plan: G.bestPlan, run: G.bestRun, name: 'BEST WEEK', col: BEST_COL } : { plan: G.shadow, run: G.shadowRun, name: 'SHADOW', col: '#d6b8ff' };
+  }
+  function toggleBest() {
+    G.viewBest = !G.viewBest; G.scrub = 1; G.scrubT = 0; G.scrubAuto = true;
+    SND.play('switch');
+  }
   function drawResults() {
     const m = G.map, mine = G.result.saved, sh = G.shadowRun.saved;
     text('THE CREST HAS PASSED', OX, 12, 32, '#ffe9a8');
@@ -913,25 +927,29 @@
     const n = G.scrub;
     const alive = (r, d) => m.total - r.days[d - 1].lost;
     drawWorldSmall(worldAt(G.result, G.placements, n), 16, 100, 'YOU   ' + alive(G.result, n) + ' OF ' + m.total + ' NOT LOST', '#ffe9a8');
-    drawWorldSmall(worldAt(G.shadowRun, G.shadow, n), 368, 100, 'SHADOW   ' + alive(G.shadowRun, n) + ' NOT LOST', '#d6b8ff');
+    const R = rightWeek();
+    drawWorldSmall(worldAt(R.run, R.plan, n), 368, 100, R.name + '   ' + alive(R.run, n) + ' NOT LOST', R.col);
     // scrubber
     for (let d = 1; d <= S.DAYS; d++) {
       const x = 16 + (d - 1) * 50, y = 352, on = d === n;
       panel(on ? 'panelYellow' : 'panelPressed', x, y, 44, 36);
       text(String(d), x + 22, y + 10, 16, on ? '#3a2a10' : '#f2dcb3', 'center');
     }
-    text('NIGHT  (LEFT / RIGHT)', 370, 362, 16, '#9fb0c8');
+    if (G.viewBest) {
+      const pl = G.bestPlan.filter(p => p.day === n).map(p => useWord(p.use) + (p.use === 'fire' ? '' : ' on ' + S.coord(p.i)));
+      text('DAY ' + n + ': ' + (pl.length ? pl.join(', ') : 'no plank needed').toUpperCase(), 370, 362, 16, BEST_COL);
+    } else text('NIGHT  (LEFT / RIGHT)', 370, 362, 16, '#9fb0c8');
     // per-night table
     panel('panel', 720, 76, 224, 312);
-    text('NIGHT   YOU  SHADOW', 736, 90, 16, '#f2dcb3');
+    text(G.viewBest ? 'NIGHT   YOU    BEST' : 'NIGHT   YOU  SHADOW', 736, 90, 16, '#f2dcb3');
     text('people not lost', 736, 110, 16, '#d8c6a4');
     for (let d = 1; d <= S.DAYS; d++) {
-      const y = 114 + d * 26, a = alive(G.result, d), b = alive(G.shadowRun, d);
+      const y = 114 + d * 26, a = alive(G.result, d), b = alive(R.run, d);
       text(String(d), 752, y, 16, d === n ? '#fff' : '#d8c6a4');
       text(String(a), 830, y, 16, a > b ? '#9be38f' : '#fff3d6', 'right');
-      text(String(b), 908, y, 16, b > a ? '#d6b8ff' : '#fff3d6', 'right');
+      text(String(b), 908, y, 16, b > a ? R.col : '#fff3d6', 'right');
     }
-    text('SAFE ' + mine + '  /  ' + sh, 736, 330, 16, '#ffe9a8');
+    text('SAFE ' + mine + '  /  ' + R.run.saved, 736, 330, 16, '#ffe9a8');
     text('OF ' + m.total + ' PEOPLE', 736, 352, 16, '#d8c6a4');
     // diagnosis
     panel('panelTan', 16, 400, 928, 156);
@@ -939,11 +957,11 @@
     if (!G.diag) text('Reading the river...', 36, 444, 16, '#4a3420');
     else { let y = 440; for (const l of G.diag) y = wrapDark(l, 36, y, 888); }
     for (const [k, r] of Object.entries(RB)) {
-      panel(k === 'next' ? 'panelYellow' : 'panel', r[0], r[1], r[2], r[3]);
-      text(k === 'retry' ? 'R  RETRY' : 'N  NEXT VILLAGE', r[0] + r[2] / 2, r[1] + 18, 16, k === 'next' ? '#3a2a10' : '#fff3d6', 'center');
+      panel(k === 'next' ? 'panelYellow' : k === 'best' && G.viewBest ? 'panelBlue' : 'panel', r[0], r[1], r[2], r[3]);
+      const label = k === 'retry' ? 'R  RETRY' : k === 'next' ? 'N  NEXT VILLAGE' : G.viewBest ? 'B  BACK TO SHADOW' : 'B  WATCH BEST WEEK';
+      text(label, r[0] + r[2] / 2, r[1] + 18, 16, k === 'next' ? '#3a2a10' : '#fff3d6', 'center');
     }
-    text('Second run? Beat your shadow.', 936, 580, 16, '#9fb0c8', 'right');
-    text('T  title', 936, 604, 16, '#9fb0c8', 'right');
+    text('T  title', 936, 590, 16, '#9fb0c8', 'right');
   }
   function wrapDark(str, x, y, w) {
     ctx.font = '16px KMini';
@@ -954,7 +972,7 @@
       else line = t;
     }
     if (line) { ctx.fillStyle = '#3a2614'; ctx.textAlign = 'left'; ctx.fillText(line, x, yy); }
-    return yy + 28;
+    return yy + 24;
   }
   function updateResults(dt) {
     if (G.phase !== 'results' || !G.scrubAuto) return;
@@ -969,6 +987,7 @@
     const inR = r => p.x >= r[0] && p.x < r[0] + r[2] && p.y >= r[1] && p.y < r[1] + r[3];
     if (inR(RB.retry)) startMap(G.mapIndex);
     else if (inR(RB.next)) startMap((G.mapIndex + 1) % window.MAPS.length);
+    else if (inR(RB.best)) toggleBest();
   }
 
   const MUTE = [900, 10, 44, 40];
@@ -1122,6 +1141,7 @@
       if (k === 'arrowleft') { G.scrub = Math.max(1, G.scrub - 1); G.scrubAuto = false; }
       else if (k === 'arrowright') { G.scrub = Math.min(S.DAYS, G.scrub + 1); G.scrubAuto = false; }
       else if (k === 'r') startMap(G.mapIndex);
+      else if (k === 'b') toggleBest();
       else if (k === 'n' || k === 'enter') startMap((G.mapIndex + 1) % window.MAPS.length);
       else if (k === 't' || k === 'escape') toTitle();
       if (k === 'tab' || k === ' ') e.preventDefault();
