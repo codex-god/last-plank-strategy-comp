@@ -3,8 +3,11 @@
   'use strict';
   const S = window.Sim;
   const cv = document.getElementById('game');
-  const ctx = cv.getContext('2d');
+  const mainCtx = cv.getContext('2d');
+  let ctx = mainCtx;
   const VW = 960, VH = 640;
+  const off = document.createElement('canvas'); off.width = VW; off.height = VH;
+  const offCtx = off.getContext('2d'); offCtx.imageSmoothingEnabled = false;
   const T = 48;                 // drawn tile size (16px art at 3x)
   const OX = 16, OY = 72;       // map origin
   const MW = S.W * T, MH = S.H * T;
@@ -223,7 +226,7 @@
     const D = G.dusk;
     for (const r of D.rafts) G.campers.push({ i: campSpot(r.to), sprite: FOLK[r.hs % FOLK.length], k: G.campers.length, raft: true });
     G.dusk = null; G.fast = false;
-    if (G.day >= S.DAYS) { G.phase = 'over'; G.result = S.run(G.map, G.placements); return; }
+    if (G.day >= S.DAYS) { enterResults(); return; }
     G.day++;
     G.phase = 'plan';
     refresh();
@@ -371,7 +374,7 @@
 
   function drawShadow() {
     const sr = G.shadowRun; if (!sr || !G.showShadow) return;
-    const d = G.phase === 'over' ? S.DAYS : G.day;
+    const d = G.day;
     const wet = d >= 2 ? sr.days[d - 2].wet : null;
     const struct = S.structures(G.map, G.shadow.filter(p => p.day <= (G.phase === 'plan' ? d - 1 : d)));
     ctx.fillStyle = 'rgba(40,20,70,0.35)'; ctx.fillRect(OX, OY, MW, MH);
@@ -442,7 +445,7 @@
         const f = 1 + 0.12 * Math.sin(G.t * 12 + p.i);
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 0.85;
-        ctx.drawImage(IMG.flame, x + T / 2 - 18 * f, y - 6 - 8 * f, 36 * f, 44 * f);
+        ctx.drawImage(G.fireFlame || IMG.flame, x + T / 2 - 18 * f, y - 6 - 8 * f, 36 * f, 44 * f);
         ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
       }
     }
@@ -608,7 +611,8 @@
     ctx.fillStyle = '#1b1f2a'; ctx.fillRect(0, 0, VW, VH);
     if (!G.map) return;
     const D = G.dusk;
-    const st = G.phase === 'over' ? { wet: G.result.finalWet, struct: S.structures(G.map, G.placements), status: G.result.status } : G.st;
+    if (G.phase === 'results') { drawResults(); return; }
+    const st = G.st;
     const struct = D ? D.struct : st.struct;
     drawTerrain(G.map);
     for (let i = 0; i < S.N; i++) if (G.deco[i] >= 0 && !struct[i]) spr('town', G.deco[i], tileX(i), tileY(i));
@@ -635,12 +639,168 @@
     if (G.msgT > 0) text(G.msg, OX + MW / 2, OY + MH - 30, 16, '#ffd27a', 'center');
     else if (G.hover >= 0) text(describeTile(G.hover), OX + 4, OY + MH - 24, 16, '#fff3d6');
     drawCard();
-    if (G.phase === 'over') {
-      ctx.fillStyle = 'rgba(10,14,24,0.7)'; ctx.fillRect(OX, OY, MW, MH);
-      text('THE CREST HAS PASSED', OX + MW / 2, OY + 180, 32, '#ffe9a8', 'center');
-      text(G.result.saved + ' of ' + G.map.total + ' people safe', OX + MW / 2, OY + 230, 24, '#fff', 'center');
-      text('Press R to try again', OX + MW / 2, OY + 280, 16, '#cfd8e6', 'center');
+  }
+
+  // ---------- results ----------
+  function enterResults() {
+    G.phase = 'results';
+    G.result = S.run(G.map, G.placements);
+    if (!G.shadowRun) { G.shadow = window.Planner.shadowPlan(G.map, 4); G.shadowRun = S.run(G.map, G.shadow); }
+    const mine = G.result.saved, sh = G.shadowRun.saved, tot = G.map.total;
+    G.stars = (mine * 2 >= tot ? 1 : 0) + (mine >= sh ? 1 : 0) + (mine > sh || mine === tot ? 1 : 0);
+    G.scrub = 1; G.scrubT = 0; G.scrubAuto = true;
+    G.diag = null;
+    try {
+      const key = 'lastplank.stars.' + G.mapIndex;
+      if (G.stars > (+localStorage.getItem(key) || 0)) localStorage.setItem(key, String(G.stars));
+    } catch (e) { /* storage may be blocked in an iframe */ }
+    setTimeout(() => { if (G.phase === 'results') G.diag = diagnose(); }, 60);
+  }
+
+  const useWord = u => u === 'fire' ? 'signal fire' : u;
+  function names(list) {
+    const n = list.map(k => G.map.houses[k].name);
+    return n.length <= 1 ? n.join('') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+  }
+  function diagnose() {
+    const m = G.map, P = G.placements, mineRun = G.result, mine = mineRun.saved, sh = G.shadowRun.saved;
+    const lines = [];
+    const best = P.length ? window.Planner.bestSwap(m, P) : null;
+    if (best && best.gain > 0) {
+      const p = P[best.k], a = best.alt, altRun = S.run(m, best.placements);
+      const gone = m.houses.filter(hs => mineRun.status[hs.id] === 'lost' && altRun.status[hs.id] !== 'lost').map(hs => hs.id);
+      let why = '';
+      if (p.use === 'levee') {
+        const drownedHere = [];
+        for (const k of gone) for (const d of mineRun.days) if (d.drowned.includes(k) && !altRun.days[d.day - 1].wet[m.houses[k].i]) drownedHere.push(k);
+        if (drownedHere.length) why = 'pushed the water into the ' + names(drownedHere) + ' house' + (drownedHere.length > 1 ? 's' : '');
+        else {
+          let pushed = -1;
+          for (const d of mineRun.days) if (d.day >= p.day) { for (let i = 0; i < S.N; i++) if (d.wet[i] && !altRun.days[d.day - 1].wet[i] && m.houseAt[i] < 0) { pushed = i; break; } if (pushed >= 0) break; }
+          why = pushed >= 0 ? 'sent the crest onto ' + S.coord(pushed) : 'held back water that would have done less harm';
+        }
+      } else if (p.use === 'bridge') {
+        const used = mineRun.days.some(d => d.walked.some(w => w.path.includes(p.i)));
+        why = used ? 'carried fewer people than it could have' : 'went into a crossing nobody walked';
+      } else if (p.use === 'raft') {
+        const hs = m.houseAt[p.i], st = mineRun.status[hs];
+        why = st === 'rafted' ? 'carried only ' + Math.min(S.RAFT_SEATS, m.houses[hs].people) + ' of the ' + m.houses[hs].name + 's' : 'was never needed';
+      } else {
+        why = 'raised the river by ' + S.FIRE_WATER + ' that night';
+      }
+      let alt = 'a ' + useWord(a.use) + (a.use === 'fire' ? '' : ' on ' + S.coord(a.i));
+      const walkedAlt = [];
+      for (const d of altRun.days) for (const w of d.walked) if (mineRun.status[w.house] !== 'walked') walkedAlt.push({ k: w.house, day: d.day });
+      let eff;
+      if (a.use === 'bridge' && walkedAlt.length) eff = 'would have let the ' + names(walkedAlt.map(x => x.k)) + ' famil' + (walkedAlt.length > 1 ? 'ies' : 'y') + ' walk out on day ' + walkedAlt[0].day;
+      else if (a.use === 'levee' && gone.length) eff = 'would have kept the ' + names(gone) + ' house' + (gone.length > 1 ? 's' : '') + ' dry';
+      else if (a.use === 'raft') eff = 'would have carried two of the ' + m.houses[m.houseAt[a.i]].name + 's to the hill';
+      else if (a.use === 'fire') eff = 'would have brought ' + S.FIRE_PLANKS + ' more planks on day ' + (a.day + 2);
+      else eff = 'would have changed what the river did next';
+      lines.push('Day ' + p.day + ': your ' + useWord(p.use) + (p.use === 'fire' ? '' : ' on ' + S.coord(p.i)) + ' ' + why + '.');
+      lines.push('Instead, ' + alt + ' ' + eff + ': ' + best.v + ' safe, ' + (best.gain > 0 ? '+' + best.gain : '') + '.');
+    } else if (P.length) {
+      const vals = window.Planner.plankValues(m, P);
+      let k = 0; vals.forEach((v, n) => { if (v > vals[k]) k = n; });
+      lines.push('No single plank could have been better spent this run.');
+      if (vals[k] > 0) lines.push('Your best plank: day ' + P[k].day + ', ' + useWord(P[k].use) + (P[k].use === 'fire' ? '' : ' on ' + S.coord(P[k].i)) + ', worth ' + vals[k] + ' people.');
+    } else lines.push('You never spent a plank. The river did as it pleased.');
+    // what the shadow did differently
+    const sv = window.Planner.plankValues(m, G.shadow);
+    let sk = 0; sv.forEach((v, n) => { if (v > sv[sk]) sk = n; });
+    const sp = G.shadow[sk];
+    if (sp && sv[sk] > 0) lines.push((sh > mine ? 'The shadow won with ' : 'The shadow leaned on ') + 'its day ' + sp.day + ' ' + useWord(sp.use) + (sp.use === 'fire' ? '' : ' on ' + S.coord(sp.i)) + ', worth ' + sv[sk] + ' people.');
+    return lines;
+  }
+
+  function worldAt(run, placements, night) {
+    if (night === 0) return { wet: S.run(G.map, [], 0).finalWet, struct: [], status: G.map.houses.map(() => 'home') };
+    const d = run.days[night - 1];
+    return { wet: d.wet, struct: S.structures(G.map, placements.filter(p => p.day <= night)), status: d.status };
+  }
+  function drawWorldSmall(w, x, y, label, col) {
+    ctx = offCtx;
+    ctx.clearRect(0, 0, VW, VH);
+    drawTerrain(G.map);
+    for (let i = 0; i < S.N; i++) if (G.deco[i] >= 0 && !w.struct[i]) spr('town', G.deco[i], tileX(i), tileY(i));
+    drawStanding(G.map, w.wet);
+    drawStructures(G.map, w.struct);
+    drawHousesState(G.map, w.status, w.wet);
+    ctx = mainCtx;
+    ctx.drawImage(off, OX, OY, MW, MH, x, y, MW / 2, MH / 2);
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.strokeRect(x - 2, y - 2, MW / 2 + 4, MH / 2 + 4);
+    text(label, x, y - 22, 16, col);
+  }
+  const RB = { retry: [16, 572, 200, 52], next: [232, 572, 240, 52] };
+  function drawResults() {
+    const m = G.map, mine = G.result.saved, sh = G.shadowRun.saved;
+    text('THE CREST HAS PASSED', OX, 12, 32, '#ffe9a8');
+    text(m.name.toUpperCase(), OX + 2, 48, 16, '#9fb0c8');
+    for (let k = 0; k < 3; k++) {
+      const x = 520 + k * 44, on = k < G.stars;
+      ctx.globalAlpha = on ? 1 : 0.25;
+      if (G.goldStar) ctx.drawImage(G.goldStar, x, 6, 44, 44);
+      ctx.globalAlpha = 1;
     }
+    text(['', 'HALF SAFE', 'MATCHED THE SHADOW', 'BEAT THE SHADOW'][G.stars] || 'TRY AGAIN', 660, 20, 16, '#ffe9a8');
+    const n = G.scrub;
+    const alive = (r, d) => m.total - r.days[d - 1].lost;
+    drawWorldSmall(worldAt(G.result, G.placements, n), 16, 100, 'YOU   ' + alive(G.result, n) + ' OF ' + m.total + ' NOT LOST', '#ffe9a8');
+    drawWorldSmall(worldAt(G.shadowRun, G.shadow, n), 368, 100, 'SHADOW   ' + alive(G.shadowRun, n) + ' NOT LOST', '#d6b8ff');
+    // scrubber
+    for (let d = 1; d <= S.DAYS; d++) {
+      const x = 16 + (d - 1) * 50, y = 352, on = d === n;
+      panel(on ? 'panelYellow' : 'panelPressed', x, y, 44, 36);
+      text(String(d), x + 22, y + 10, 16, on ? '#3a2a10' : '#f2dcb3', 'center');
+    }
+    text('NIGHT  (LEFT / RIGHT)', 370, 362, 16, '#9fb0c8');
+    // per-night table
+    panel('panel', 720, 76, 224, 312);
+    text('NIGHT   YOU  SHADOW', 736, 90, 16, '#f2dcb3');
+    text('people not lost', 736, 110, 16, '#d8c6a4');
+    for (let d = 1; d <= S.DAYS; d++) {
+      const y = 114 + d * 26, a = alive(G.result, d), b = alive(G.shadowRun, d);
+      text(String(d), 752, y, 16, d === n ? '#fff' : '#d8c6a4');
+      text(String(a), 830, y, 16, a > b ? '#9be38f' : '#fff3d6', 'right');
+      text(String(b), 908, y, 16, b > a ? '#d6b8ff' : '#fff3d6', 'right');
+    }
+    text('SAFE ' + mine + '  /  ' + sh, 736, 330, 16, '#ffe9a8');
+    text('OF ' + m.total + ' PEOPLE', 736, 352, 16, '#d8c6a4');
+    // diagnosis
+    panel('panelTan', 16, 400, 928, 156);
+    text('WHY IT WENT THE WAY IT DID', 36, 414, 16, '#6b4a2a');
+    if (!G.diag) text('Reading the river...', 36, 444, 16, '#4a3420');
+    else { let y = 440; for (const l of G.diag) y = wrapDark(l, 36, y, 888); }
+    for (const [k, r] of Object.entries(RB)) {
+      panel(k === 'next' ? 'panelYellow' : 'panel', r[0], r[1], r[2], r[3]);
+      text(k === 'retry' ? 'R  RETRY' : 'N  NEXT VILLAGE', r[0] + r[2] / 2, r[1] + 18, 16, k === 'next' ? '#3a2a10' : '#fff3d6', 'center');
+    }
+    text('Second run? Beat your shadow.', 936, 590, 16, '#9fb0c8', 'right');
+  }
+  function wrapDark(str, x, y, w) {
+    ctx.font = '16px KMini';
+    const words = str.split(' '); let line = '', yy = y;
+    for (const wd of words) {
+      const t = line ? line + ' ' + wd : wd;
+      if (ctx.measureText(t).width > w && line) { ctx.fillStyle = '#3a2614'; ctx.textAlign = 'left'; ctx.fillText(line, x, yy); line = wd; yy += 20; }
+      else line = t;
+    }
+    if (line) { ctx.fillStyle = '#3a2614'; ctx.textAlign = 'left'; ctx.fillText(line, x, yy); }
+    return yy + 28;
+  }
+  function updateResults(dt) {
+    if (G.phase !== 'results' || !G.scrubAuto) return;
+    G.scrubT += dt;
+    if (G.scrubT > 0.9) { G.scrubT = 0; if (G.scrub < S.DAYS) G.scrub++; else G.scrubAuto = false; }
+  }
+  function resultsClick(p) {
+    for (let d = 1; d <= S.DAYS; d++) {
+      const x = 16 + (d - 1) * 50;
+      if (p.x >= x && p.x < x + 44 && p.y >= 352 && p.y < 388) { G.scrub = d; G.scrubAuto = false; return; }
+    }
+    const inR = r => p.x >= r[0] && p.x < r[0] + r[2] && p.y >= r[1] && p.y < r[1] + r[3];
+    if (inR(RB.retry)) startMap(G.mapIndex);
+    else if (inR(RB.next)) startMap((G.mapIndex + 1) % window.MAPS.length);
   }
 
   // ---------- input ----------
@@ -659,6 +819,7 @@
   cv.addEventListener('mousedown', e => {
     cv.focus();
     const p = toView(e);
+    if (G.phase === 'results') { resultsClick(p); return; }
     if (e.button === 2) { cycleUse(1); return; }
     for (let k = 0; k < S.USES.length; k++) {
       const x = OX + k * 120, y = 566;
@@ -669,6 +830,14 @@
   });
   window.addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
+    if (G.phase === 'results') {
+      if (k === 'arrowleft') { G.scrub = Math.max(1, G.scrub - 1); G.scrubAuto = false; }
+      else if (k === 'arrowright') { G.scrub = Math.min(S.DAYS, G.scrub + 1); G.scrubAuto = false; }
+      else if (k === 'r') startMap(G.mapIndex);
+      else if (k === 'n' || k === 'enter') startMap((G.mapIndex + 1) % window.MAPS.length);
+      if (k === 'tab' || k === ' ') e.preventDefault();
+      return;
+    }
     if (k === ' ' || k === 'enter') { e.preventDefault(); if (G.phase === 'dusk') G.fast = true; else endDay(); }
     else if (k >= '1' && k <= '4') G.use = S.USES[+k - 1];
     else if (k === 'q') cycleUse(-1);
@@ -686,11 +855,20 @@
     G.t += dt;
     if (G.msgT > 0) G.msgT -= dt;
     updateDusk(dt);
+    updateResults(dt);
     for (const f of G.floats) f.t += dt;
     G.floats = G.floats.filter(f => f.t < 1.6);
     if (G.card) { G.card.t += dt; if (G.card.t > 1.9) G.card = null; }
     render();
     requestAnimationFrame(frame);
   }
-  loadImages().then(() => { startMap(0); requestAnimationFrame(frame); });
+  function tint(im, col) {
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    x.globalCompositeOperation = 'source-atop'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height);
+    return c;
+  }
+  loadImages().then(() => {
+    if (IMG.star) G.goldStar = tint(IMG.star, '#ffd24a');
+    if (IMG.flame) G.fireFlame = tint(IMG.flame, '#ff9a3c'); startMap(0); requestAnimationFrame(frame); });
 })();
