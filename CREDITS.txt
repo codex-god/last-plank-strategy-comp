@@ -2,7 +2,7 @@ Last Plank
 
 Art, audio and fonts: Kenney (www.kenney.nl), all CC0 1.0 (public domain)
   - Tiny Town: grass, trees, flowers, houses, plank wall, log
-  - Tiny Dungeon: villagers, bridge planks, raft
+  - Tiny Dungeon: villagers, bridge planks, raft, page icon
   - Tiny Battle: water
   - Pixel UI Pack: panels and buttons
   - Particle Pack: flame, smoke, splash ring, star
