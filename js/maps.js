@@ -29,7 +29,7 @@
         [3, 7, 'Baker', 2],
         [2, 8, 'Hale', 3],
       ],
-      crest: [8, 18, 28, 38, 46, 40, 30],
+      crest: [6, 18, 28, 38, 46, 40, 30],  // a gentle first night: only the Abbots are in danger
       // the shadow reeve's week, and the best result found so far
       shadow: [[1, 'levee', 'E4'], [2, 'levee', 'D7'], [3, 'bridge', 'E1'], [4, 'bridge', 'F1'], [5, 'bridge', 'G1'], [6, 'bridge', 'H1'], [7, 'bridge', 'I1']],
       best: 18,

@@ -91,6 +91,7 @@
     G.dusk = null; G.campers = []; G.floats = []; G.fast = false;
     G.card = { t: 0, title: 'DAY 1', sub: 'The river brings ' + G.map.crest[0] + ' tiles of water tonight' };
     G.shadow = null; G.shadowRun = null;
+    G.guide = k === 0 && !guideDone() ? { step: 0, t: 0 } : null;
     const map = G.map;
     setTimeout(() => {
       if (G.map !== map) return;
@@ -185,6 +186,7 @@
   const FOLK = [85, 86, 87, 88, 98, 99, 100, 109, 112, 97];
   function endDay() {
     if (G.phase !== 'plan') return;
+    finishGuide();
     if (G.planks > 0) say(G.planks > 1 ? 'Your unspent planks washed away.' : 'Your unspent plank washed away.');
     const run = S.run(G.map, G.placements, G.day);
     const rec = run.days[G.day - 1];
@@ -271,6 +273,44 @@
     return best;
   }
   function float(x, y, str, col) { G.floats.push({ x, y, str, col, t: 0 }); }
+
+  // ---------- guided first day (Mill Bend) ----------
+  const ABBOT = 1 * S.W + 4; // E2
+  const GUIDE = [
+    { say: 'Move the mouse over the map. Dashed blue tiles are where the river reaches tonight.' },
+    { say: 'A red ! marks a house the river takes tonight. Point at the Abbot house, E2.', tile: ABBOT },
+    { say: 'Press 2 for a levee and point at tiles near the river. Orange = water pushed there instead, green = kept dry.' },
+    { say: 'A levee only moves the water. Press 3 for a raft and click the Abbot house: if it floods, the raft floats 2 to the hill.', tile: ABBOT },
+    { say: 'Plank spent. Press Space to end the day and watch the river rise.' },
+  ];
+  function guideDone() { try { return localStorage.getItem('lastplank.guided') === '1'; } catch (e) { return false; } }
+  function updateGuide(dt) {
+    const g = G.guide;
+    if (!g || G.phase !== 'plan' || G.card || G.paused) return;
+    const next = () => { g.step++; g.t = 0; SND.play('click', { vol: 0.5 }); };
+    if (today().length && g.step < 4) { g.step = 4; g.t = 0; return; }
+    if (g.step === 0) { if (G.hover >= 0) g.t += dt; if (g.t > 0.9) next(); }
+    else if (g.step === 1) { if (G.hover === ABBOT) g.t += dt; if (g.t > 0.5) next(); }
+    else if (g.step === 2) { if (G.use === 'levee' && forecast(G.hover)) g.t += dt; if (g.t > 1.2) next(); }
+  }
+  function finishGuide() {
+    if (!G.guide) return;
+    G.guide = null;
+    try { localStorage.setItem('lastplank.guided', '1'); } catch (e) { /* storage may be blocked */ }
+  }
+  function drawGuide() {
+    const g = G.guide; if (!g || G.phase !== 'plan' || G.card) return;
+    const st = GUIDE[g.step], pulse = 0.5 + 0.5 * Math.sin(G.t * 5);
+    if (st.tile !== undefined) {
+      const x = tileX(st.tile), y = tileY(st.tile);
+      ctx.strokeStyle = 'rgba(255,214,90,' + (0.5 + 0.5 * pulse) + ')'; ctx.lineWidth = 3;
+      ctx.strokeRect(x - 3 - pulse * 3, y - 3 - pulse * 3, T + 6 + pulse * 6, T + 6 + pulse * 6);
+    }
+    ctx.fillStyle = 'rgba(20,16,10,0.88)'; ctx.fillRect(212, 4, 680, 50);
+    ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 2; ctx.strokeRect(212, 4, 680, 50);
+    text((g.step + 1) + '/' + GUIDE.length, 882, 8, 16, '#a88c66', 'right');
+    wrapClip(st.say, 220, 10, 620, '#ffd27a');
+  }
 
   function cycleUse(dir) {
     const k = S.USES.indexOf(G.use);
@@ -737,7 +777,8 @@
     drawHover();
     if (G.heights) drawHeights();
     text('LAST PLANK', OX, 12, 32, '#ffe9a8');
-    if (G.phase === 'plan' && !G.card) {
+    if (G.guide) drawGuide();
+    else if (G.phase === 'plan' && !G.card) {
       const tip = G.mapIndex === 0 && G.day <= TIPS.length && G.hover < 0 ? TIPS[G.day - 1] : null;
       if (tip) wrapClip(tip, 220, 10, 660, '#ffd27a');
       else if (G.fcText) wrapClip(G.fcText, 220, 10, 660, '#9fd8ff');
@@ -1079,6 +1120,7 @@
     G.t += dt;
     if (G.msgT > 0) G.msgT -= dt;
     if (!G.paused) updateDusk(dt);
+    updateGuide(dt);
     updateFx(dt);
     updateResults(dt);
     for (const f of G.floats) f.t += dt;
