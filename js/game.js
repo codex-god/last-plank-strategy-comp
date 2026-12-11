@@ -75,7 +75,7 @@
   const G = {
     mapIndex: 0, map: null, hover: -1, t: 0, deco: [],
     phase: 'plan', day: 1, placements: [], use: 'bridge', st: null, planks: 1, msg: '', msgT: 0,
-    result: null, dusk: null, campers: [], floats: [], card: null, fast: false,
+    result: null, shadow: null, shadowRun: null, showShadow: false, dusk: null, campers: [], floats: [], card: null, fast: false,
   };
 
   function startMap(k) {
@@ -85,6 +85,13 @@
     G.day = 1; G.placements = []; G.phase = 'plan'; G.result = null;
     G.dusk = null; G.campers = []; G.floats = []; G.fast = false;
     G.card = { t: 0, title: 'DAY 1', sub: 'The river brings ' + G.map.crest[0] + ' tiles of water tonight' };
+    G.shadow = null; G.shadowRun = null;
+    const map = G.map;
+    setTimeout(() => {
+      if (G.map !== map) return;
+      G.shadow = window.Planner.shadowPlan(map, 4);
+      G.shadowRun = S.run(map, G.shadow);
+    }, 30);
     refresh();
   }
 
@@ -127,6 +134,9 @@
     }
     return parts.length ? parts.join('.  ') + '.' : 'nobody walks and no house floods.';
   }
+  function savedBy(run, day) { return day >= 1 && run ? run.days[day - 1].saved : 0; }
+  function shadowSaved(day) { return G.shadowRun ? savedBy(G.shadowRun, day) : 0; }
+  function shadowPlanks(day) { return G.shadow ? G.shadow.filter(p => p.day === day) : []; }
   function say(m) { G.msg = m; G.msgT = 3; }
 
   function place(i) {
@@ -217,7 +227,10 @@
     G.day++;
     G.phase = 'plan';
     refresh();
-    G.card = { t: 0, title: 'DAY ' + G.day, sub: 'The river brings ' + G.map.crest[G.day - 1] + ' tiles of water tonight' };
+    const mine = savedBy(G.runSoFar, G.day - 1), sh = shadowSaved(G.day - 1);
+    const sp = shadowPlanks(G.day - 1).map(p => USE_INFO[p.use].name.toLowerCase() + (p.use === 'fire' ? '' : ' on ' + S.coord(p.i))).join(' and ');
+    G.card = { t: 0, title: 'DAY ' + G.day, sub: 'The river brings ' + G.map.crest[G.day - 1] + ' tiles of water tonight',
+      sub2: 'You ' + mine + ' safe  /  Shadow ' + sh + ' safe', sub3: sp ? 'Yesterday the shadow spent its plank: ' + sp : '' };
   }
   // spread families over the hill: the free hill tile nearest to where they arrive
   function campSpot(i) {
@@ -312,7 +325,7 @@
   }
 
   function drawGridLabels() {
-    for (let c = 0; c < S.W; c++) text(S.COLS[c], OX + c * T + T / 2, OY - 18, 16, '#9fb0c8', 'center');
+    for (let c = 0; c < S.W; c++) text(S.COLS[c], OX + c * T + T / 2, OY - 16, 16, '#9fb0c8', 'center');
     for (let r = 0; r < S.H; r++) text(String(r + 1), OX + MW + 4, OY + r * T + 16, 16, '#9fb0c8');
   }
 
@@ -354,6 +367,34 @@
       else { const ic = USE_INFO[G.use].icon; spr(ic[0], ic[1], x, y, T, 0.6); }
     }
     G.fcText = (hyp ? USE_INFO[G.use].name + ' on ' + S.coord(G.hover) + ': ' : 'Tonight as it stands: ') + forecastText(rec, hyp ? base : null);
+  }
+
+  function drawShadow() {
+    const sr = G.shadowRun; if (!sr || !G.showShadow) return;
+    const d = G.phase === 'over' ? S.DAYS : G.day;
+    const wet = d >= 2 ? sr.days[d - 2].wet : null;
+    const struct = S.structures(G.map, G.shadow.filter(p => p.day <= (G.phase === 'plan' ? d - 1 : d)));
+    ctx.fillStyle = 'rgba(40,20,70,0.35)'; ctx.fillRect(OX, OY, MW, MH);
+    for (let i = 0; i < S.N; i++) {
+      const x = tileX(i), y = tileY(i);
+      if (wet && wet[i] && G.map.h[i] !== S.RIVER) {
+        ctx.fillStyle = 'rgba(150,110,255,0.35)'; ctx.fillRect(x, y, T, T);
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < S.N; i++) if (struct[i]) {
+      ctx.globalAlpha = 0.75;
+      const ic = struct[i] === 'bridge' ? ['dungeon', 79] : struct[i] === 'levee' ? ['town', 72] : ['dungeon', 66];
+      spr(ic[0], ic[1], tileX(i) + 6, tileY(i) + 6, T - 12);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#c9a6ff'; ctx.lineWidth = 2; ctx.strokeRect(tileX(i) + 4, tileY(i) + 4, T - 8, T - 8);
+    }
+    const status = d >= 2 ? sr.days[d - 2].status : null;
+    if (status) for (const hs of G.map.houses) {
+      const st = status[hs.id];
+      if (st !== 'home') text(st === 'lost' ? 'x' : 'v', tileX(hs.i) + 6, tileY(hs.i) + T - 20, 16, st === 'lost' ? '#ff9a9a' : '#d6b8ff');
+    }
+    text('SHADOW TOWN', OX + MW - 8, OY + 6, 16, '#e2d0ff', 'right');
   }
 
   function drawHover() {
@@ -420,7 +461,8 @@
   function drawPanel() {
     const px = 704, py = OY, pw = 240;
     panel('panel', px, py, pw, MH);
-    text('DAY ' + G.day + ' OF ' + S.DAYS, px + 16, py + 14, 24, '#ffe9a8');
+    text(G.map.name.toUpperCase(), px + 16, py + 10, 16, '#f2dcb3');
+    text('DAY ' + G.day + ' OF ' + S.DAYS, px + 16, py + 26, 16, '#ffe9a8');
     // planks
     text('PLANKS', px + 16, py + 46, 16, '#f2dcb3');
     for (let k = 0; k < G.planks; k++) spr('dungeon', 79, px + 90 + k * 30, py + 38, 32);
@@ -451,7 +493,10 @@
     let safe = 0, lost = 0;
     G.map.houses.forEach(hs => { const st = status[hs.id]; if (st === 'walked') safe += hs.people; if (st === 'rafted') safe += Math.min(S.RAFT_SEATS, hs.people); });
     lost = G.runSoFar && G.runSoFar.days.length ? G.runSoFar.days[G.runSoFar.days.length - 1].lost : 0;
-    text('SAFE ' + safe + '   LOST ' + lost + '   OF ' + G.map.total, px + 16, py + MH - 34, 16, '#ffe9a8');
+    text('SAFE ' + safe + '   LOST ' + lost + '   OF ' + G.map.total, px + 16, py + MH - 64, 16, '#ffe9a8');
+    const sh = shadowSaved(G.day - 1);
+    text(G.shadowRun ? 'SHADOW ' + sh + ' SAFE' : 'SHADOW IS THINKING', px + 16, py + MH - 40, 16, '#d6b8ff');
+    text('TAB', px + pw - 16, py + MH - 40, 16, G.showShadow ? '#fff' : '#a88c66', 'right');
   }
 
   function drawUseBar() {
@@ -537,9 +582,11 @@
     const c = G.card; if (!c) return;
     const a = c.t < 0.25 ? c.t / 0.25 : c.t > 1.5 ? Math.max(0, 1 - (c.t - 1.5) / 0.4) : 1;
     ctx.globalAlpha = a;
-    panel('panel', OX + MW / 2 - 190, OY + MH / 2 - 56, 380, 104);
+    panel('panel', OX + MW / 2 - 250, OY + MH / 2 - 56, 500, c.sub3 ? 150 : c.sub2 ? 120 : 104);
     text(c.title, OX + MW / 2, OY + MH / 2 - 40, 32, '#ffe9a8', 'center');
     text(c.sub, OX + MW / 2, OY + MH / 2 + 6, 16, '#fff3d6', 'center');
+    if (c.sub2) text(c.sub2, OX + MW / 2, OY + MH / 2 + 28, 16, '#d6b8ff', 'center');
+    if (c.sub3) text(c.sub3, OX + MW / 2, OY + MH / 2 + 56, 16, '#c9b0ef', 'center');
     ctx.globalAlpha = 1;
   }
 
@@ -555,7 +602,7 @@
     const words = str.split(' '); const lines = []; let line = '';
     for (const wd of words) { const t = line ? line + ' ' + wd : wd; if (ctx.measureText(t).width > w && line) { lines.push(line); line = wd; } else line = t; }
     if (line) lines.push(line);
-    lines.slice(0, 2).forEach((l, k) => text(k === 1 && lines.length > 2 ? l + '...' : l, x, y + k * 18, 16, col));
+    lines.slice(0, 2).forEach((l, k) => text(k === 1 && lines.length > 2 ? l + '...' : l, x, y + k * 20, 16, col));
   }
   function render() {
     ctx.fillStyle = '#1b1f2a'; ctx.fillRect(0, 0, VW, VH);
@@ -577,12 +624,12 @@
     }
     drawFloats();
     drawGridLabels();
-    drawForecast();
+    if (!G.showShadow) drawForecast();
+    drawShadow();
     drawHover();
     if (G.heights) drawHeights();
-    text('LAST PLANK', OX, 16, 32, '#ffe9a8');
-    text(G.map.name, OX + 260, 10, 16, '#cfd8e6');
-    if (G.phase === 'plan' && G.fcText && !G.card) wrapClip(G.fcText, OX + 260, 30, 420, '#9fd8ff');
+    text('LAST PLANK', OX, 12, 32, '#ffe9a8');
+    if (G.phase === 'plan' && G.fcText && !G.card) wrapClip(G.fcText, 220, 10, 720, '#9fd8ff');
     drawPanel();
     drawUseBar();
     if (G.msgT > 0) text(G.msg, OX + MW / 2, OY + MH - 30, 16, '#ffd27a', 'center');
@@ -629,7 +676,7 @@
     else if (k === 'z') undo();
     else if (k === 'r') startMap(G.mapIndex);
     else if (k === 'h') G.heights = !G.heights;
-    else if (k === 'tab') e.preventDefault();
+    else if (k === 'tab') { e.preventDefault(); G.showShadow = !G.showShadow; }
   });
 
   // ---------- loop ----------
