@@ -30,8 +30,9 @@
         [2, 8, 'Hale', 3],
       ],
       crest: [6, 18, 28, 38, 46, 40, 30],  // a gentle first night: only the Abbots are in danger
-      // the shadow reeve's week, and the best result found so far
-      shadow: [[1, 'levee', 'E4'], [2, 'levee', 'D7'], [3, 'bridge', 'E1'], [4, 'bridge', 'F1'], [5, 'bridge', 'G1'], [6, 'bridge', 'H1'], [7, 'bridge', 'I1']],
+      // the shadow reeve's week (beam search, width 6, planks that change
+      // nothing dropped), and the best result found so far
+      shadow: [[1, 'levee', 'E4'], [2, 'raft', 'D8'], [3, 'levee', 'D7']],
       best: 18,
     },
     {
@@ -60,8 +61,9 @@
         [13, 9, 'Hollis', 3],
       ],
       crest: [10, 20, 30, 40, 48, 42, 32],
-      shadow: [[1, 'raft', 'M2'], [2, 'raft', 'N7'], [3, 'bridge', 'E4'], [4, 'raft', 'J6'], [5, 'raft', 'H7'], [6, 'bridge', 'C1'], [7, 'bridge', 'D1']],
+      shadow: [[1, 'raft', 'M2'], [2, 'raft', 'N7'], [4, 'raft', 'J6'], [5, 'raft', 'H7']],
       best: 20,
+      bestWeek: [[1, 'raft', 'N7'], [2, 'raft', 'H7'], [3, 'raft', 'J9'], [4, 'raft', 'M2'], [5, 'raft', 'J6']],
     },
     {
       name: 'Drowned Market',
@@ -88,7 +90,7 @@
         [8, 7, 'Moss', 3],
       ],
       crest: [10, 20, 30, 40, 50, 44, 34],
-      shadow: [[1, 'bridge', 'J1'], [2, 'bridge', 'L1'], [3, 'bridge', 'K1'], [4, 'raft', 'B2'], [5, 'raft', 'C9'], [6, 'bridge', 'H1'], [7, 'bridge', 'G4']],
+      shadow: [[1, 'bridge', 'K6'], [2, 'bridge', 'L6'], [3, 'raft', 'B2'], [4, 'raft', 'C4'], [5, 'raft', 'C9']],
       best: 15,
     },
   ];

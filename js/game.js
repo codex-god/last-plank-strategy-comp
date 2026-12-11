@@ -140,6 +140,11 @@
     }
     return parts.length ? parts.join('.  ') + '.' : 'nobody walks and no house floods.';
   }
+  function shadowIdle() {
+    const lastDay = G.shadow.reduce((m, p) => Math.max(m, p.day), 0);
+    return lastDay && lastDay < G.day - 1 ? 'The shadow\'s week is set: its last plank that mattered was day ' + lastDay
+      : 'Yesterday the shadow saw no plank worth spending';
+  }
   function shadowNotLost(day) { return G.map.total - (G.shadowRun && day >= 1 ? G.shadowRun.days[day - 1].lost : 0); }
   // people the river takes tonight if the day ends as planned now
   function atRisk(rec) {
@@ -259,7 +264,7 @@
     G.rainK = Math.min(1, 0.2 + G.map.crest[G.day - 1] / 80);
     SND.rainLevel(0.05 + 0.012 * G.map.crest[G.day - 1] / 4);
     G.card = { t: 0, title: 'DAY ' + G.day, sub: 'The river brings ' + G.map.crest[G.day - 1] + ' tiles of water tonight',
-      sub2: 'Not lost so far:  you ' + mine + '  /  shadow ' + sh, sub3: G.shadow ? (sp ? 'Yesterday the shadow spent its plank: ' + sp : 'Yesterday the shadow found nothing worth a plank') : '' };
+      sub2: 'Not lost so far:  you ' + mine + '  /  shadow ' + sh, sub3: G.shadow ? (sp ? 'Yesterday the shadow spent its plank: ' + sp : shadowIdle()) : '' };
   }
   // spread families over the hill: the free hill tile nearest to where they arrive
   function campSpot(i) {
@@ -723,7 +728,7 @@
     const c = G.card; if (!c) return;
     const a = c.t < 0.25 ? c.t / 0.25 : c.t > 1.5 ? Math.max(0, 1 - (c.t - 1.5) / 0.4) : 1;
     ctx.globalAlpha = a;
-    panel('panel', OX + MW / 2 - 250, OY + MH / 2 - 56, 500, c.sub3 ? 150 : c.sub2 ? 120 : 104);
+    panel('panel', OX + MW / 2 - 310, OY + MH / 2 - 56, 620, c.sub3 ? 150 : c.sub2 ? 120 : 104);
     text(c.title, OX + MW / 2, OY + MH / 2 - 40, 32, '#ffe9a8', 'center');
     text(c.sub, OX + MW / 2, OY + MH / 2 + 6, 16, '#fff3d6', 'center');
     if (c.sub2) text(c.sub2, OX + MW / 2, OY + MH / 2 + 28, 16, '#d6b8ff', 'center');
