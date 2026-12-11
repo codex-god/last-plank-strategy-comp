@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   const S = window.Sim;
+  const SND = window.Sound;
   const cv = document.getElementById('game');
   const mainCtx = cv.getContext('2d');
   let ctx = mainCtx;
@@ -144,11 +145,14 @@
 
   function place(i) {
     if (G.phase !== 'plan' || i < 0) return false;
-    if (G.planks <= 0) { say('No planks left today. Press Space to end the day.'); return false; }
+    if (G.planks <= 0) { SND.play('error', { vol: 0.6 }); say('No planks left today. Press Space to end the day.'); return false; }
     if (G.use === 'fire' && G.day > S.DAYS - 2) { say('Too late for a signal fire: the planks would arrive after the flood.'); return false; }
-    if (!S.canPlace(G.map, G.st, G.use, i)) { say(whyNot(G.use, i)); return false; }
+    if (!S.canPlace(G.map, G.st, G.use, i)) { SND.play('error', { vol: 0.6 }); say(whyNot(G.use, i)); return false; }
     G.placements.push({ day: G.day, use: G.use, i });
     refresh();
+    if (G.use === 'bridge' || G.use === 'levee') { SND.play('hammer' + (1 + (i % 3)), { vary: 0.1 }); SND.play('hammer' + (1 + ((i + 1) % 3)), { vary: 0.1, delay: 0.16, vol: 0.8 }); }
+    else if (G.use === 'raft') SND.play('plank', { vary: 0.1 });
+    else { SND.whoosh(); SND.play('thud', { vol: 0.5 }); }
     return true;
   }
   function whyNot(use, i) {
@@ -168,6 +172,7 @@
     if (!t.length) return;
     G.placements.splice(G.placements.lastIndexOf(t[t.length - 1]), 1);
     refresh();
+    SND.play('undo');
   }
   const FOLK = [85, 86, 87, 88, 98, 99, 100, 109, 112, 97];
   function endDay() {
@@ -186,6 +191,8 @@
       sunk: new Set(), rafts: [], end: floodStart + floodDur + 0.9, struct: S.structures(G.map, G.placements),
     };
     G.phase = 'dusk';
+    SND.play('bell', { vol: 0.55 });
+    SND.rainLevel(0.11);
   }
   const WALK_SPEED = 7;
   function nearestHill(i) {
@@ -200,9 +207,10 @@
     const D = G.dusk; if (!D) return;
     D.t += dt * (G.fast ? 4 : 1);
     for (const w of D.walkers) {
-      if (!w.left && D.t >= w.start) { w.left = true; float(tileX(w.house >= 0 ? G.map.houses[w.house].i : 0) + T / 2, tileY(G.map.houses[w.house].i), '+' + G.map.houses[w.house].people + ' safe', '#9be38f'); }
+      if (!w.left && D.t >= w.start) { w.left = true; SND.play('safe', { vol: 0.7, delay: 0.05 }); float(tileX(w.house >= 0 ? G.map.houses[w.house].i : 0) + T / 2, tileY(G.map.houses[w.house].i), '+' + G.map.houses[w.house].people + ' safe', '#9be38f'); }
       if (!w.done && D.t >= w.start + (w.path.length - 1) / WALK_SPEED) { w.done = true; G.campers.push({ i: campSpot(w.path[w.path.length - 1]), sprite: w.sprite, k: G.campers.length }); }
     }
+    if (D.walkers.some(w => w.left && !w.done)) SND.play('step' + Math.floor(Math.random() * 4), { gap: 0.14, vol: 0.5, vary: 0.2 });
     if (D.t >= D.floodStart) {
       const f = Math.min(1, (D.t - D.floodStart) / D.floodDur);
       const n = Math.floor(f * D.newTiles.length + 1e-6);
@@ -211,10 +219,12 @@
         if (D.revealed[i]) continue;
         D.revealed[i] = 1;
         const hs = G.map.houseAt[i];
-        if (hs >= 0 && D.rec.drowned.includes(hs)) { D.sunk.add(hs); float(tileX(i) + T / 2, tileY(i), '-' + G.map.houses[hs].people, '#ff8a7a'); }
+        SND.splash(false);
+        if (hs >= 0 && D.rec.drowned.includes(hs)) { D.sunk.add(hs); SND.splash(true); SND.play('drown', { vol: 0.45, gap: 1.5 }); float(tileX(i) + T / 2, tileY(i), '-' + G.map.houses[hs].people, '#ff8a7a'); }
         if (hs >= 0 && D.rec.rafted.includes(hs)) {
           const H = G.map.houses[hs];
           D.rafts.push({ from: i, to: nearestHill(i), t0: D.t, hs });
+          SND.splash(false); SND.play('safe', { vol: 0.7 });
           float(tileX(i) + T / 2, tileY(i), '+' + Math.min(S.RAFT_SEATS, H.people) + ' rafted', '#9be38f');
           if (H.people > S.RAFT_SEATS) float(tileX(i) + T / 2, tileY(i) + 18, '-' + (H.people - S.RAFT_SEATS), '#ff8a7a');
         }
@@ -232,6 +242,8 @@
     refresh();
     const mine = savedBy(G.runSoFar, G.day - 1), sh = shadowSaved(G.day - 1);
     const sp = shadowPlanks(G.day - 1).map(p => USE_INFO[p.use].name.toLowerCase() + (p.use === 'fire' ? '' : ' on ' + S.coord(p.i))).join(' and ');
+    SND.play('dawn', { vol: 0.6 });
+    SND.rainLevel(0.05 + 0.012 * G.map.crest[G.day - 1] / 4);
     G.card = { t: 0, title: 'DAY ' + G.day, sub: 'The river brings ' + G.map.crest[G.day - 1] + ' tiles of water tonight',
       sub2: 'You ' + mine + ' safe  /  Shadow ' + sh + ' safe', sub3: sp ? 'Yesterday the shadow spent its plank: ' + sp : '' };
   }
@@ -633,7 +645,7 @@
     drawHover();
     if (G.heights) drawHeights();
     text('LAST PLANK', OX, 12, 32, '#ffe9a8');
-    if (G.phase === 'plan' && G.fcText && !G.card) wrapClip(G.fcText, 220, 10, 720, '#9fd8ff');
+    if (G.phase === 'plan' && G.fcText && !G.card) wrapClip(G.fcText, 220, 10, 660, '#9fd8ff');
     drawPanel();
     drawUseBar();
     if (G.msgT > 0) text(G.msg, OX + MW / 2, OY + MH - 30, 16, '#ffd27a', 'center');
@@ -655,6 +667,8 @@
       if (G.stars > (+localStorage.getItem(key) || 0)) localStorage.setItem(key, String(G.stars));
     } catch (e) { /* storage may be blocked in an iframe */ }
     setTimeout(() => { if (G.phase === 'results') G.diag = diagnose(); }, 60);
+    SND.play(G.stars >= 2 ? 'win' : 'lose', { vol: 0.7 });
+    SND.rainLevel(0.03);
   }
 
   const useWord = u => u === 'fire' ? 'signal fire' : u;
@@ -803,6 +817,18 @@
     else if (inR(RB.next)) startMap((G.mapIndex + 1) % window.MAPS.length);
   }
 
+  const MUTE = [900, 10, 44, 40];
+  function inMute(p) { return p.x >= MUTE[0] && p.x < MUTE[0] + MUTE[2] && p.y >= MUTE[1] && p.y < MUTE[1] + MUTE[3]; }
+  function drawMute() {
+    const [x, y] = MUTE;
+    ctx.fillStyle = '#cfd8e6';
+    ctx.fillRect(x + 8, y + 14, 8, 12);
+    ctx.beginPath(); ctx.moveTo(x + 16, y + 14); ctx.lineTo(x + 26, y + 6); ctx.lineTo(x + 26, y + 34); ctx.lineTo(x + 16, y + 26); ctx.fill();
+    ctx.strokeStyle = '#cfd8e6'; ctx.lineWidth = 2;
+    if (SND.muted) { ctx.strokeStyle = '#ff8a7a'; ctx.beginPath(); ctx.moveTo(x + 30, y + 12); ctx.lineTo(x + 40, y + 28); ctx.moveTo(x + 40, y + 12); ctx.lineTo(x + 30, y + 28); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.arc(x + 27, y + 20, 7, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(x + 27, y + 20, 12, -0.9, 0.9); ctx.stroke(); }
+  }
+
   // ---------- input ----------
   function toView(e) {
     const r = cv.getBoundingClientRect();
@@ -818,18 +844,22 @@
   cv.addEventListener('contextmenu', e => e.preventDefault());
   cv.addEventListener('mousedown', e => {
     cv.focus();
+    SND.unlock();
+    if (inMute(toView(e))) { SND.setMuted(!SND.muted); return; }
     const p = toView(e);
     if (G.phase === 'results') { resultsClick(p); return; }
-    if (e.button === 2) { cycleUse(1); return; }
+    if (e.button === 2) { cycleUse(1); SND.play('click'); return; }
     for (let k = 0; k < S.USES.length; k++) {
       const x = OX + k * 120, y = 566;
-      if (p.x >= x && p.x < x + 112 && p.y >= y && p.y < y + 56) { G.use = S.USES[k]; return; }
+      if (p.x >= x && p.x < x + 112 && p.y >= y && p.y < y + 56) { G.use = S.USES[k]; SND.play('click'); return; }
     }
     const i = tileAt(p);
     if (i >= 0) place(i);
   });
   window.addEventListener('keydown', e => {
     const k = e.key.toLowerCase();
+    SND.unlock();
+    if (k === 'm') { SND.setMuted(!SND.muted); return; }
     if (G.phase === 'results') {
       if (k === 'arrowleft') { G.scrub = Math.max(1, G.scrub - 1); G.scrubAuto = false; }
       else if (k === 'arrowright') { G.scrub = Math.min(S.DAYS, G.scrub + 1); G.scrubAuto = false; }
@@ -839,13 +869,13 @@
       return;
     }
     if (k === ' ' || k === 'enter') { e.preventDefault(); if (G.phase === 'dusk') G.fast = true; else endDay(); }
-    else if (k >= '1' && k <= '4') G.use = S.USES[+k - 1];
-    else if (k === 'q') cycleUse(-1);
-    else if (k === 'e') cycleUse(1);
+    else if (k >= '1' && k <= '4') { G.use = S.USES[+k - 1]; SND.play('click'); }
+    else if (k === 'q') { cycleUse(-1); SND.play('click'); }
+    else if (k === 'e') { cycleUse(1); SND.play('click'); }
     else if (k === 'z') undo();
     else if (k === 'r') startMap(G.mapIndex);
     else if (k === 'h') G.heights = !G.heights;
-    else if (k === 'tab') { e.preventDefault(); G.showShadow = !G.showShadow; }
+    else if (k === 'tab') { e.preventDefault(); G.showShadow = !G.showShadow; SND.play('switch'); }
   });
 
   // ---------- loop ----------
@@ -860,6 +890,8 @@
     G.floats = G.floats.filter(f => f.t < 1.6);
     if (G.card) { G.card.t += dt; if (G.card.t > 1.9) G.card = null; }
     render();
+    drawMute();
+    SND.tick();
     requestAnimationFrame(frame);
   }
   function tint(im, col) {
