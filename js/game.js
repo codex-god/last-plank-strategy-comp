@@ -139,8 +139,14 @@
     }
     return parts.length ? parts.join('.  ') + '.' : 'nobody walks and no house floods.';
   }
-  function savedBy(run, day) { return day >= 1 && run ? run.days[day - 1].saved : 0; }
-  function shadowSaved(day) { return G.shadowRun ? savedBy(G.shadowRun, day) : 0; }
+  function shadowNotLost(day) { return G.map.total - (G.shadowRun && day >= 1 ? G.shadowRun.days[day - 1].lost : 0); }
+  // people the river takes tonight if the day ends as planned now
+  function atRisk(rec) {
+    let n = 0;
+    for (const k of rec.drowned) n += G.map.houses[k].people;
+    for (const k of rec.rafted) n += Math.max(0, G.map.houses[k].people - S.RAFT_SEATS);
+    return n;
+  }
   function shadowPlanks(day) { return G.shadow ? G.shadow.filter(p => p.day === day) : []; }
   function say(m) { G.msg = m; G.msgT = 3; }
 
@@ -245,13 +251,13 @@
     G.day++;
     G.phase = 'plan';
     refresh();
-    const mine = savedBy(G.runSoFar, G.day - 1), sh = shadowSaved(G.day - 1);
+    const mine = G.map.total - (G.runSoFar.days.length ? G.runSoFar.days[G.runSoFar.days.length - 1].lost : 0), sh = shadowNotLost(G.day - 1);
     const sp = shadowPlanks(G.day - 1).map(p => USE_INFO[p.use].name.toLowerCase() + (p.use === 'fire' ? '' : ' on ' + S.coord(p.i))).join(' and ');
     SND.play('dawn', { vol: 0.6 });
     G.rainK = Math.min(1, 0.2 + G.map.crest[G.day - 1] / 80);
     SND.rainLevel(0.05 + 0.012 * G.map.crest[G.day - 1] / 4);
     G.card = { t: 0, title: 'DAY ' + G.day, sub: 'The river brings ' + G.map.crest[G.day - 1] + ' tiles of water tonight',
-      sub2: 'You ' + mine + ' safe  /  Shadow ' + sh + ' safe', sub3: G.shadow ? (sp ? 'Yesterday the shadow spent its plank: ' + sp : 'Yesterday the shadow found nothing worth a plank') : '' };
+      sub2: 'Not lost so far:  you ' + mine + '  /  shadow ' + sh, sub3: G.shadow ? (sp ? 'Yesterday the shadow spent its plank: ' + sp : 'Yesterday the shadow found nothing worth a plank') : '' };
   }
   // spread families over the hill: the free hill tile nearest to where they arrive
   function campSpot(i) {
@@ -583,12 +589,14 @@
       text(hs.name + ' ' + hs.people, px + 16, y, 16, col);
       text(lab, px + pw - 16, y, 16, col, 'right');
     });
-    let safe = 0, lost = 0;
-    G.map.houses.forEach(hs => { const st = status[hs.id]; if (st === 'walked') safe += hs.people; if (st === 'rafted') safe += Math.min(S.RAFT_SEATS, hs.people); });
-    lost = G.runSoFar && G.runSoFar.days.length ? G.runSoFar.days[G.runSoFar.days.length - 1].lost : 0;
-    text('SAFE ' + safe + '   LOST ' + lost + '   OF ' + G.map.total, px + 16, py + MH - 64, 16, '#ffe9a8');
-    const sh = shadowSaved(G.day - 1);
-    text(G.shadowRun ? 'SHADOW ' + sh + ' SAFE' : 'SHADOW IS THINKING', px + 16, py + MH - 40, 16, '#d6b8ff');
+    // the race the results table scores: people not lost so far, you against the shadow
+    const tot = G.map.total;
+    const lost = G.runSoFar && G.runSoFar.days.length ? G.runSoFar.days[G.runSoFar.days.length - 1].lost : 0;
+    text('NOT LOST, OF ' + tot, px + 16, py + MH - 88, 16, '#f2dcb3');
+    text('YOU ' + (tot - lost), px + 16, py + MH - 66, 16, '#ffe9a8');
+    text(G.shadowRun ? 'SHADOW ' + shadowNotLost(G.day - 1) : 'SHADOW ...', px + pw - 16, py + MH - 66, 16, '#d6b8ff', 'right');
+    const risk = G.phase === 'plan' && G.base ? atRisk(G.base) : 0;
+    text('AT RISK TONIGHT ' + risk, px + 16, py + MH - 40, 16, risk ? '#ff9a8a' : '#9be38f');
     text('TAB', px + pw - 16, py + MH - 40, 16, G.showShadow ? '#fff' : '#a88c66', 'right');
   }
 
