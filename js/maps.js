@@ -6,7 +6,7 @@
   root.MAPS = [
     {
       name: 'Mill Bend',
-      blurb: 'A gentle first flood. One river, one hill, five families.',
+      blurb: 'A first flood. One river, one hill, eight families waiting.',
       grid: [
         '433221~~~11^^^',
         '43321~~~111^^^',
@@ -33,7 +33,7 @@
     },
     {
       name: 'Twin Fords',
-      blurb: 'Two channels split the valley. The levee you raise on one ford feeds the other.',
+      blurb: 'An island village between two channels, and a far bank behind it.',
       grid: [
         '^^32~~~122~~11',
         '^^31~~~122~~21',
@@ -60,7 +60,7 @@
     },
     {
       name: 'Drowned Market',
-      blurb: 'The market sits in a bowl. Every plank you spend on it is a plank the far bank waits for.',
+      blurb: 'The market sits in a bowl. The far bank waits for planks too.',
       grid: [
         '3322~~~221~~^^',
         '3221~~~211~~^^',

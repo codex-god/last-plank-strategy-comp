@@ -78,7 +78,7 @@
   };
   const G = {
     mapIndex: 0, map: null, hover: -1, t: 0, deco: [],
-    phase: 'plan', day: 1, placements: [], use: 'bridge', st: null, planks: 1, msg: '', msgT: 0,
+    phase: 'title', day: 1, placements: [], use: 'bridge', st: null, planks: 1, msg: '', msgT: 0,
     parts: [], shake: 0, pops: {}, rain: [], rainK: 0.4,
     result: null, shadow: null, shadowRun: null, showShadow: false, dusk: null, campers: [], floats: [], card: null, fast: false,
   };
@@ -698,6 +698,7 @@
   }
   function render() {
     ctx.fillStyle = '#1b1f2a'; ctx.fillRect(0, 0, VW, VH);
+    if (G.phase === 'title') { drawTitle(); return; }
     if (!G.map) return;
     const D = G.dusk;
     if (G.phase === 'results') { drawResults(); return; }
@@ -727,7 +728,12 @@
     drawHover();
     if (G.heights) drawHeights();
     text('LAST PLANK', OX, 12, 32, '#ffe9a8');
-    if (G.phase === 'plan' && G.fcText && !G.card) wrapClip(G.fcText, 220, 10, 660, '#9fd8ff');
+    if (G.phase === 'plan' && !G.card) {
+      const tip = G.mapIndex === 0 && G.day <= TIPS.length && G.hover < 0 ? TIPS[G.day - 1] : null;
+      if (tip) wrapClip(tip, 220, 10, 660, '#ffd27a');
+      else if (G.fcText) wrapClip(G.fcText, 220, 10, 660, '#9fd8ff');
+    }
+    if (G.paused) drawPause();
     drawPanel();
     drawUseBar();
     if (G.msgT > 0) text(G.msg, OX + MW / 2, OY + MH - 30, 16, '#ffd27a', 'center');
@@ -871,7 +877,8 @@
       panel(k === 'next' ? 'panelYellow' : 'panel', r[0], r[1], r[2], r[3]);
       text(k === 'retry' ? 'R  RETRY' : 'N  NEXT VILLAGE', r[0] + r[2] / 2, r[1] + 18, 16, k === 'next' ? '#3a2a10' : '#fff3d6', 'center');
     }
-    text('Second run? Beat your shadow.', 936, 590, 16, '#9fb0c8', 'right');
+    text('Second run? Beat your shadow.', 936, 580, 16, '#9fb0c8', 'right');
+    text('T  title', 936, 604, 16, '#9fb0c8', 'right');
   }
   function wrapDark(str, x, y, w) {
     ctx.font = '16px KMini';
@@ -911,6 +918,77 @@
     else { ctx.beginPath(); ctx.arc(x + 27, y + 20, 7, -0.9, 0.9); ctx.stroke(); ctx.beginPath(); ctx.arc(x + 27, y + 20, 12, -0.9, 0.9); ctx.stroke(); }
   }
 
+  // ---------- title, pause, credits ----------
+  function bestStars(k) { try { return +localStorage.getItem('lastplank.stars.' + k) || 0; } catch (e) { return 0; } }
+  const CARD = k => [40 + k * 300, 300, 280, 150];
+  function drawTitle() {
+    if (!G.titleMap) { G.titleMap = S.parseMap(window.MAPS[1]); G.titleDeco = makeDeco(G.titleMap); }
+    const keep = [G.map, G.deco]; G.map = G.titleMap; G.deco = G.titleDeco;
+    ctx.save(); ctx.translate(144, 0);
+    drawTerrain(G.map);
+    for (let i = 0; i < S.N; i++) if (G.deco[i] >= 0) spr('town', G.deco[i], tileX(i), tileY(i));
+    drawHousesState(G.map, G.map.houses.map(() => 'home'), []);
+    ctx.restore();
+    G.map = keep[0]; G.deco = keep[1];
+    drawRain();
+    ctx.fillStyle = 'rgba(14,18,30,0.72)'; ctx.fillRect(0, 0, VW, VH);
+    text('LAST PLANK', VW / 2, 52, 64, '#ffe9a8', 'center');
+    text('One plank a day. The river keeps the change.', VW / 2, 128, 24, '#cfd8e6', 'center');
+    const lines = [
+      'The river is rising for seven nights. Each dawn you get exactly one plank.',
+      'Build a bridge, raise a levee, tie a raft, or burn it as a signal fire.',
+      'A levee does not stop water. It sends it somewhere else.',
+      'A shadow reeve plays the same flood in another timeline. Beat your shadow.',
+    ];
+    lines.forEach((l, k) => text(l, VW / 2, 172 + k * 24, 16, '#fff3d6', 'center'));
+    window.MAPS.forEach((m, k) => {
+      const [x, y, w, h] = CARD(k), hov = G.titleHover === k;
+      panel(hov ? 'panelYellow' : 'panel', x, y - (hov ? 4 : 0), w, h);
+      const dy = y - (hov ? 4 : 0), dark = hov ? '#3a2a10' : '#fff3d6';
+      text((k + 1) + '  ' + m.name.toUpperCase(), x + 16, dy + 14, 24, hov ? '#3a2a10' : '#ffe9a8');
+      ctx.save(); ctx.globalAlpha = 1;
+      let yy = dy + 48; const words = m.blurb.split(' '); let line = '';
+      ctx.font = '16px KMini';
+      for (const wd of words) { const t = line ? line + ' ' + wd : wd; if (ctx.measureText(t).width > w - 32 && line) { text(line, x + 16, yy, 16, dark); line = wd; yy += 20; } else line = t; }
+      if (line) text(line, x + 16, yy, 16, dark);
+      ctx.restore();
+      const st = bestStars(k);
+      for (let s = 0; s < 3; s++) { ctx.globalAlpha = s < st ? 1 : 0.25; if (G.goldStar) ctx.drawImage(G.goldStar, x + w - 112 + s * 32, dy + h - 42, 32, 32); }
+      ctx.globalAlpha = 1;
+      text(m.houses.length + ' families', x + 16, dy + h - 30, 16, hov ? '#3a2a10' : '#d8c6a4');
+    });
+    text('Mouse: hover to forecast, click to place.  1-4, Q/E or right-click: plank use.  Space: end the day.', VW / 2, 488, 16, '#9fb0c8', 'center');
+    text('Z: undo   Tab: shadow town   H: heights   M: sound   Esc: pause', VW / 2, 512, 16, '#9fb0c8', 'center');
+    text('Click a village to begin. Sound is on.', VW / 2, 556, 16, '#ffd27a', 'center');
+    text('C  CREDITS', VW - 24, VH - 30, 16, '#9fb0c8', 'right');
+    if (G.credits) drawCredits();
+  }
+  function drawCredits() {
+    ctx.fillStyle = 'rgba(10,12,20,0.85)'; ctx.fillRect(0, 0, VW, VH);
+    panel('panelTan', 160, 90, 640, 460);
+    const L = ['CREDITS', '', 'Art, sound and fonts by Kenney (kenney.nl), CC0:', 'Tiny Town, Tiny Dungeon, Tiny Battle, Pixel UI Pack,',
+      'Particle Pack, Impact Sounds, Interface Sounds,', 'Music Jingles, Kenney Fonts.', '', 'Rain and splashes are synthesized in the browser.', '',
+      'Design and code: made for the 2026 Strategy Game Competition.', '', 'Click or press any key to close.'];
+    L.forEach((l, k) => { ctx.font = (k ? 16 : 24) + 'px KMini'; ctx.fillStyle = '#3a2614'; ctx.textAlign = 'center'; ctx.fillText(l, VW / 2, 120 + k * 30); });
+  }
+  function drawPause() {
+    ctx.fillStyle = 'rgba(10,12,20,0.75)'; ctx.fillRect(0, 0, VW, VH);
+    panel('panel', VW / 2 - 200, 220, 400, 180);
+    text('PAUSED', VW / 2, 244, 32, '#ffe9a8', 'center');
+    text('Esc  resume', VW / 2, 296, 16, '#fff3d6', 'center');
+    text('R  restart this village', VW / 2, 322, 16, '#fff3d6', 'center');
+    text('T  back to the title', VW / 2, 348, 16, '#fff3d6', 'center');
+  }
+  function titleClick(p) {
+    if (G.credits) { G.credits = false; return; }
+    for (let k = 0; k < window.MAPS.length; k++) {
+      const [x, y, w, h] = CARD(k);
+      if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h) { SND.play('confirm'); startMap(k); return; }
+    }
+    if (p.x > VW - 160 && p.y > VH - 50) G.credits = true;
+  }
+  function toTitle() { G.phase = 'title'; G.paused = false; G.map = null; G.credits = false; }
+
   // ---------- input ----------
   function toView(e) {
     const r = cv.getBoundingClientRect();
@@ -921,13 +999,20 @@
     if (c < 0 || r < 0 || c >= S.W || r >= S.H) return -1;
     return r * S.W + c;
   }
-  cv.addEventListener('mousemove', e => { G.hover = tileAt(toView(e)); });
+  cv.addEventListener('mousemove', e => {
+    const p = toView(e);
+    G.hover = G.phase === 'title' ? -1 : tileAt(p);
+    G.titleHover = -1;
+    if (G.phase === 'title') for (let k = 0; k < window.MAPS.length; k++) { const [x, y, w, h] = CARD(k); if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h) G.titleHover = k; }
+  });
   cv.addEventListener('mouseleave', () => { G.hover = -1; });
   cv.addEventListener('contextmenu', e => e.preventDefault());
   cv.addEventListener('mousedown', e => {
     cv.focus();
     SND.unlock();
     if (inMute(toView(e))) { SND.setMuted(!SND.muted); return; }
+    if (G.phase === 'title') { titleClick(toView(e)); return; }
+    if (G.paused) { G.paused = false; return; }
     const p = toView(e);
     if (G.phase === 'results') { resultsClick(p); return; }
     if (e.button === 2) { cycleUse(1); SND.play('click'); return; }
@@ -942,11 +1027,27 @@
     const k = e.key.toLowerCase();
     SND.unlock();
     if (k === 'm') { SND.setMuted(!SND.muted); return; }
+    if (G.phase === 'title') {
+      if (G.credits) { G.credits = false; return; }
+      if (k >= '1' && k <= String(window.MAPS.length)) { SND.play('confirm'); startMap(+k - 1); }
+      else if (k === 'enter' || k === ' ') { e.preventDefault(); SND.play('confirm'); startMap(0); }
+      else if (k === 'c') G.credits = true;
+      if (k === 'tab') e.preventDefault();
+      return;
+    }
+    if (k === 'escape') { G.paused = !G.paused; return; }
+    if (G.paused) {
+      if (k === 'r') { G.paused = false; startMap(G.mapIndex); }
+      else if (k === 't') toTitle();
+      if (k === 'tab' || k === ' ') e.preventDefault();
+      return;
+    }
     if (G.phase === 'results') {
       if (k === 'arrowleft') { G.scrub = Math.max(1, G.scrub - 1); G.scrubAuto = false; }
       else if (k === 'arrowright') { G.scrub = Math.min(S.DAYS, G.scrub + 1); G.scrubAuto = false; }
       else if (k === 'r') startMap(G.mapIndex);
       else if (k === 'n' || k === 'enter') startMap((G.mapIndex + 1) % window.MAPS.length);
+      else if (k === 't' || k === 'escape') toTitle();
       if (k === 'tab' || k === ' ') e.preventDefault();
       return;
     }
@@ -966,7 +1067,7 @@
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     G.t += dt;
     if (G.msgT > 0) G.msgT -= dt;
-    updateDusk(dt);
+    if (!G.paused) updateDusk(dt);
     updateFx(dt);
     updateResults(dt);
     for (const f of G.floats) f.t += dt;
@@ -983,9 +1084,15 @@
     x.globalCompositeOperation = 'source-atop'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height);
     return c;
   }
+  const TIPS = [
+    'Each dawn brings one plank. Unspent planks wash away. A red ! marks a house the river takes tonight.',
+    'At dusk, families walk to the hill if a dry road or bridge links them. This river is three planks wide.',
+    'A levee lifts one tile, but the same water lands elsewhere: orange outlines show where it gets pushed.',
+    'Tab shows the shadow town: another reeve, the same flood, different planks. Beat your shadow.',
+  ];
   loadImages().then(() => {
     if (IMG.star) G.goldStar = tint(IMG.star, '#ffd24a');
     if (IMG.flame) G.fireFlame = tint(IMG.flame, '#ff9a3c');
     if (IMG.circle) G.ringImg = tint(IMG.circle, '#d8efff');
-    if (IMG.smoke) G.smokeImg = tint(IMG.smoke, '#8a8f9a'); startMap(0); requestAnimationFrame(frame); });
+    if (IMG.smoke) G.smokeImg = tint(IMG.smoke, '#8a8f9a'); requestAnimationFrame(frame); });
 })();

@@ -1,0 +1,17 @@
+Last Plank
+
+Art, audio and fonts: Kenney (www.kenney.nl), all CC0 1.0 (public domain)
+  - Tiny Town: grass, trees, flowers, houses, plank wall, log
+  - Tiny Dungeon: villagers, bridge planks, raft
+  - Tiny Battle: water
+  - Pixel UI Pack: panels and buttons
+  - Particle Pack: flame, smoke, splash ring, star
+  - Impact Sounds: hammer, plank, footsteps, bell, thud
+  - Interface Sounds: clicks, switch, error, undo, pluck, confirmation
+  - Music Jingles: pizzicato phrases, steel and sax jingles
+  - Kenney Fonts: Kenney Mini Square, Kenney Pixel
+
+License: https://creativecommons.org/publicdomain/zero/1.0/
+Some images were resized or tinted. Rain and splash sounds are synthesized in the browser.
+
+Code: see LICENSE.
