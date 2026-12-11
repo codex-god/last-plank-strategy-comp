@@ -83,15 +83,21 @@
     result: null, shadow: null, shadowRun: null, showShadow: false, dusk: null, campers: [], floats: [], card: null, fast: false,
   };
 
+  // High water: the same village with every crest 20% higher.
+  function highWater(def) {
+    return Object.assign({}, def, { crest: def.crest.map(c => Math.round(c * 1.2)),
+      shadow: def.hard.shadow, best: def.hard.best, bestWeek: def.hard.bestWeek });
+  }
+  const starKey = k => 'lastplank.stars.' + (G.hard ? 'hard.' : '') + k;
   function startMap(k) {
     G.mapIndex = k;
-    G.map = S.parseMap(window.MAPS[k]);
+    G.map = S.parseMap(G.hard ? highWater(window.MAPS[k]) : window.MAPS[k]);
     G.deco = makeDeco(G.map);
     G.day = 1; G.placements = []; G.phase = 'plan'; G.result = null;
     G.dusk = null; G.campers = []; G.floats = []; G.fast = false;
     G.card = { t: 0, title: 'DAY 1', sub: 'The river brings ' + G.map.crest[0] + ' tiles of water tonight' };
     G.shadow = null; G.shadowRun = null;
-    G.guide = k === 0 && !guideDone() ? { step: 0, t: 0 } : null;
+    G.guide = k === 0 && !G.hard && !guideDone() ? { step: 0, t: 0 } : null;
     const map = G.map;
     setTimeout(() => {
       if (G.map !== map) return;
@@ -606,6 +612,7 @@
     const px = 704, py = OY, pw = 240;
     panel('panel', px, py, pw, MH);
     text(G.map.name.toUpperCase(), px + 16, py + 10, 16, '#f2dcb3');
+    if (G.hard) text('HIGH', px + pw - 16, py + 10, 16, '#ff9a8a', 'right');
     text('DAY ' + G.day + ' OF ' + S.DAYS, px + 16, py + 26, 16, '#ffe9a8');
     // planks
     text('PLANKS', px + 16, py + 46, 16, '#f2dcb3');
@@ -817,7 +824,7 @@
     G.bestPlan = window.Planner.fromDef(G.map, 'bestWeek') || G.shadow;
     G.bestRun = S.run(G.map, G.bestPlan);
     try {
-      const key = 'lastplank.stars.' + G.mapIndex;
+      const key = starKey(G.mapIndex);
       if (G.stars > (+localStorage.getItem(key) || 0)) localStorage.setItem(key, String(G.stars));
     } catch (e) { /* storage may be blocked in an iframe */ }
     setTimeout(() => { if (G.phase === 'results') G.diag = diagnose(); }, 60);
@@ -915,7 +922,7 @@
   function drawResults() {
     const m = G.map, mine = G.result.saved, sh = G.shadowRun.saved;
     text('THE CREST HAS PASSED', OX, 12, 32, '#ffe9a8');
-    text(m.name.toUpperCase(), OX + 2, 48, 16, '#9fb0c8');
+    text(m.name.toUpperCase() + (G.hard ? '   HIGH WATER, +20%' : ''), OX + 2, 48, 16, '#9fb0c8');
     for (let k = 0; k < 3; k++) {
       const x = 520 + k * 44, on = k < G.stars;
       ctx.globalAlpha = on ? 1 : 0.25;
@@ -1003,7 +1010,9 @@
   }
 
   // ---------- title, pause, credits ----------
-  function bestStars(k) { try { return +localStorage.getItem('lastplank.stars.' + k) || 0; } catch (e) { return 0; } }
+  function bestStars(k) { try { return +localStorage.getItem(starKey(k)) || 0; } catch (e) { return 0; } }
+  const HARDBTN = [24, 588, 300, 40];
+  function toggleHard() { G.hard = !G.hard; SND.play('switch'); }
   const CARD = k => [40 + k * 300, 300, 280, 150];
   function drawTitle() {
     if (!G.titleMap) { G.titleMap = S.parseMap(window.MAPS[1]); G.titleDeco = makeDeco(G.titleMap); }
@@ -1044,6 +1053,8 @@
     text('Mouse: hover to forecast, click to place.  1-4, Q/E or right-click: plank use.  Space: end the day.', VW / 2, 488, 16, '#9fb0c8', 'center');
     text('Z: undo   Tab: shadow town   H: heights   M: sound   Esc: pause', VW / 2, 512, 16, '#9fb0c8', 'center');
     text('Click a village to begin. Sound is on.', VW / 2, 556, 16, '#ffd27a', 'center');
+    panel(G.hard ? 'panelBlue' : 'panelPressed', HARDBTN[0], HARDBTN[1], HARDBTN[2], HARDBTN[3]);
+    text('X  HIGH WATER: ' + (G.hard ? 'ON, +20%' : 'OFF'), HARDBTN[0] + 14, HARDBTN[1] + 12, 16, G.hard ? '#fff' : '#f2dcb3');
     text('C  CREDITS', VW - 24, VH - 30, 16, '#9fb0c8', 'right');
     if (G.credits) drawCredits();
   }
@@ -1070,6 +1081,7 @@
       if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h) { SND.play('confirm'); startMap(k); return; }
     }
     if (p.x > VW - 160 && p.y > VH - 50) G.credits = true;
+    else if (inBox(p, HARDBTN)) toggleHard();
   }
   function toTitle() { G.phase = 'title'; G.paused = false; G.map = null; G.credits = false; }
 
@@ -1127,6 +1139,7 @@
       if (k >= '1' && k <= String(window.MAPS.length)) { SND.play('confirm'); startMap(+k - 1); }
       else if (k === 'enter' || k === ' ') { e.preventDefault(); SND.play('confirm'); startMap(0); }
       else if (k === 'c') G.credits = true;
+      else if (k === 'x') toggleHard();
       if (k === 'tab') e.preventDefault();
       return;
     }

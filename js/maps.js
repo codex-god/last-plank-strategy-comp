@@ -34,6 +34,8 @@
       // nothing dropped), and the best result found so far
       shadow: [[1, 'levee', 'E4'], [2, 'raft', 'D8'], [3, 'levee', 'D7']],
       best: 18,
+      // high water: every crest +20%, with its own shadow and best week
+      hard: { shadow: [[1, 'raft', 'E2'], [2, 'raft', 'D1'], [3, 'raft', 'D4'], [4, 'raft', 'C7']], best: 14 },
     },
     {
       name: 'Twin Fords',
@@ -63,6 +65,8 @@
       crest: [10, 20, 30, 40, 48, 42, 32],
       shadow: [[1, 'raft', 'M2'], [2, 'raft', 'N7'], [4, 'raft', 'J6'], [5, 'raft', 'H7']],
       best: 20,
+      hard: { shadow: [[1, 'levee', 'J4'], [3, 'raft', 'J6'], [4, 'levee', 'H2']], best: 16,
+        bestWeek: [[1, 'levee', 'J4'], [2, 'raft', 'J6'], [3, 'raft', 'J9'], [4, 'raft', 'H7'], [5, 'levee', 'H2']] },
       bestWeek: [[1, 'raft', 'N7'], [2, 'raft', 'H7'], [3, 'raft', 'J9'], [4, 'raft', 'M2'], [5, 'raft', 'J6']],
     },
     {
@@ -92,6 +96,7 @@
       crest: [10, 20, 30, 40, 50, 44, 34],
       shadow: [[1, 'bridge', 'K6'], [2, 'bridge', 'L6'], [3, 'raft', 'B2'], [4, 'raft', 'C4'], [5, 'raft', 'C9']],
       best: 15,
+      hard: { shadow: [[1, 'bridge', 'K7'], [2, 'bridge', 'L7'], [3, 'raft', 'B2'], [4, 'raft', 'C4'], [5, 'raft', 'B7']], best: 12 },
     },
   ];
 })(typeof window !== 'undefined' ? window : globalThis);
