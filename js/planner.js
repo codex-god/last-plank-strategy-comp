@@ -155,5 +155,21 @@
     });
   }
 
-  root.Planner = { candidates, shadowPlan, bestSwap, plankValues, replaySwap, fireTile };
+  // Drop planks that change nothing, one at a time, so the shadow's week
+  // reads as a set of real decisions.
+  function prune(map, plan) {
+    let pl = plan.slice();
+    const goal = S.run(map, pl).saved;
+    for (let k = pl.length - 1; k >= 0; k--) {
+      const without = pl.filter((_, n) => n !== k);
+      if (S.run(map, without).saved >= goal) pl = without;
+    }
+    return pl;
+  }
+  function fromDef(map) {
+    if (!map.def.shadow) return null;
+    return map.def.shadow.map(([day, use, c]) => ({ day, use, i: (+c.slice(1) - 1) * S.W + S.COLS.indexOf(c[0]) }));
+  }
+
+  root.Planner = { prune, fromDef, candidates, shadowPlan, bestSwap, plankValues, replaySwap, fireTile };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -94,7 +94,7 @@
     const map = G.map;
     setTimeout(() => {
       if (G.map !== map) return;
-      G.shadow = window.Planner.shadowPlan(map, 4);
+      G.shadow = window.Planner.prune(map, window.Planner.fromDef(map) || window.Planner.shadowPlan(map, 4));
       G.shadowRun = S.run(map, G.shadow);
     }, 30);
     refresh();
@@ -179,6 +179,7 @@
   const FOLK = [85, 86, 87, 88, 98, 99, 100, 109, 112, 97];
   function endDay() {
     if (G.phase !== 'plan') return;
+    if (G.planks > 0) say(G.planks > 1 ? 'Your unspent planks washed away.' : 'Your unspent plank washed away.');
     const run = S.run(G.map, G.placements, G.day);
     const rec = run.days[G.day - 1];
     const prev = G.st.wet;
@@ -250,7 +251,7 @@
     G.rainK = Math.min(1, 0.2 + G.map.crest[G.day - 1] / 80);
     SND.rainLevel(0.05 + 0.012 * G.map.crest[G.day - 1] / 4);
     G.card = { t: 0, title: 'DAY ' + G.day, sub: 'The river brings ' + G.map.crest[G.day - 1] + ' tiles of water tonight',
-      sub2: 'You ' + mine + ' safe  /  Shadow ' + sh + ' safe', sub3: sp ? 'Yesterday the shadow spent its plank: ' + sp : '' };
+      sub2: 'You ' + mine + ' safe  /  Shadow ' + sh + ' safe', sub3: G.shadow ? (sp ? 'Yesterday the shadow spent its plank: ' + sp : 'Yesterday the shadow found nothing worth a plank') : '' };
   }
   // spread families over the hill: the free hill tile nearest to where they arrive
   function campSpot(i) {
@@ -745,9 +746,10 @@
   function enterResults() {
     G.phase = 'results';
     G.result = S.run(G.map, G.placements);
-    if (!G.shadowRun) { G.shadow = window.Planner.shadowPlan(G.map, 4); G.shadowRun = S.run(G.map, G.shadow); }
+    if (!G.shadowRun) { G.shadow = window.Planner.prune(G.map, window.Planner.fromDef(G.map) || window.Planner.shadowPlan(G.map, 4)); G.shadowRun = S.run(G.map, G.shadow); }
     const mine = G.result.saved, sh = G.shadowRun.saved, tot = G.map.total;
-    G.stars = (mine * 2 >= tot ? 1 : 0) + (mine >= sh ? 1 : 0) + (mine > sh || mine === tot ? 1 : 0);
+    G.bestKnown = Math.max(G.map.def.best || 0, sh);
+    G.stars = mine * 2 < tot ? 0 : mine < sh ? 1 : mine < G.bestKnown ? 2 : 3;
     G.scrub = 1; G.scrubT = 0; G.scrubAuto = true;
     G.diag = null;
     try {
@@ -844,7 +846,8 @@
       if (G.goldStar) ctx.drawImage(G.goldStar, x, 6, 44, 44);
       ctx.globalAlpha = 1;
     }
-    text(['', 'HALF SAFE', 'MATCHED THE SHADOW', 'BEAT THE SHADOW'][G.stars] || 'TRY AGAIN', 660, 20, 16, '#ffe9a8');
+    text(['TRY AGAIN', 'HALF THE VILLAGE SAFE', mine > sh ? 'BEAT YOUR SHADOW' : 'MATCHED YOUR SHADOW', 'BEST WEEK FOUND'][G.stars], 660, 12, 16, '#ffe9a8');
+    text('BEST KNOWN: ' + G.bestKnown + ' SAFE', 660, 32, 16, '#9fb0c8');
     const n = G.scrub;
     const alive = (r, d) => m.total - r.days[d - 1].lost;
     drawWorldSmall(worldAt(G.result, G.placements, n), 16, 100, 'YOU   ' + alive(G.result, n) + ' OF ' + m.total + ' NOT LOST', '#ffe9a8');
@@ -1086,7 +1089,7 @@
   }
   const TIPS = [
     'Each dawn brings one plank. Unspent planks wash away. A red ! marks a house the river takes tonight.',
-    'At dusk, families walk to the hill if a dry road or bridge links them. This river is three planks wide.',
+    'At dusk, families walk to the hill if a dry road or bridge links them. Every wet tile on the way needs a plank.',
     'A levee lifts one tile, but the same water lands elsewhere: orange outlines show where it gets pushed.',
     'Tab shows the shadow town: another reeve, the same flood, different planks. Beat your shadow.',
   ];

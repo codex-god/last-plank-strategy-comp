@@ -30,6 +30,9 @@
         [2, 8, 'Hale', 3],
       ],
       crest: [8, 18, 28, 38, 46, 40, 30],
+      // the shadow reeve's week, and the best result found so far
+      shadow: [[1, 'levee', 'E4'], [2, 'levee', 'D7'], [3, 'bridge', 'E1'], [4, 'bridge', 'F1'], [5, 'bridge', 'G1'], [6, 'bridge', 'H1'], [7, 'bridge', 'I1']],
+      best: 18,
     },
     {
       name: 'Twin Fords',
@@ -57,6 +60,8 @@
         [13, 9, 'Hollis', 3],
       ],
       crest: [10, 20, 30, 40, 48, 42, 32],
+      shadow: [[1, 'raft', 'M2'], [2, 'raft', 'N7'], [3, 'bridge', 'E4'], [4, 'raft', 'J6'], [5, 'raft', 'H7'], [6, 'bridge', 'C1'], [7, 'bridge', 'D1']],
+      best: 20,
     },
     {
       name: 'Drowned Market',
@@ -82,7 +87,9 @@
         [9, 4, 'Lark', 4],
         [8, 7, 'Moss', 3],
       ],
-      crest: [5, 9, 14, 19, 24, 20, 15],
+      crest: [10, 20, 30, 40, 50, 44, 34],
+      shadow: [[1, 'bridge', 'J1'], [2, 'bridge', 'L1'], [3, 'bridge', 'K1'], [4, 'raft', 'B2'], [5, 'raft', 'C9'], [6, 'bridge', 'H1'], [7, 'bridge', 'G4']],
+      best: 15,
     },
   ];
 })(typeof window !== 'undefined' ? window : globalThis);
