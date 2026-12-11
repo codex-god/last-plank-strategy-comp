@@ -93,6 +93,39 @@
     G.st = S.stateAt(G.map, G.placements, G.day);
     G.planks = S.planksForDay(G.placements, G.day) - today().length;
     G.runSoFar = S.run(G.map, G.placements.filter(p => p.day < G.day), G.day - 1);
+    G.base = S.run(G.map, G.placements, G.day).days[G.day - 1];
+    G.fcCache = {};
+  }
+  // What tonight looks like if the current plank goes on tile i.
+  function forecast(i) {
+    if (G.phase !== 'plan' || i < 0 || G.planks <= 0) return null;
+    if (G.use === 'fire' && G.day > S.DAYS - 2) return null;
+    if (!S.canPlace(G.map, G.st, G.use, i)) return null;
+    const key = G.use + i;
+    if (!G.fcCache[key]) {
+      const pl = G.placements.concat([{ day: G.day, use: G.use, i }]);
+      G.fcCache[key] = S.run(G.map, pl, G.day).days[G.day - 1];
+    }
+    return G.fcCache[key];
+  }
+  function forecastText(rec, base) {
+    const m = G.map, parts = [];
+    const walk = rec.walked.map(w => m.houses[w.house].name);
+    if (walk.length) parts.push(walk.join(', ') + ' walk to the hill');
+    const drown = rec.drowned.map(k => m.houses[k].name + ' -' + m.houses[k].people);
+    if (drown.length) parts.push('floods: ' + drown.join(', '));
+    const raft = rec.rafted.map(k => m.houses[k].name);
+    if (raft.length) parts.push('raft carries ' + raft.join(', '));
+    if (base && base !== rec) {
+      const pushed = [], kept = [];
+      for (let j = 0; j < S.N; j++) {
+        if (rec.wet[j] && !base.wet[j]) pushed.push(S.coord(j));
+        if (!rec.wet[j] && base.wet[j]) kept.push(S.coord(j));
+      }
+      if (kept.length) parts.push('keeps ' + kept.slice(0, 3).join(' ') + ' dry');
+      if (pushed.length) parts.push('pushes water onto ' + pushed.slice(0, 3).join(' '));
+    }
+    return parts.length ? parts.join('.  ') + '.' : 'nobody walks and no house floods.';
   }
   function say(m) { G.msg = m; G.msgT = 3; }
 
@@ -283,6 +316,46 @@
     for (let r = 0; r < S.H; r++) text(String(r + 1), OX + MW + 4, OY + r * T + 16, 16, '#9fb0c8');
   }
 
+  function drawForecast() {
+    if (G.phase !== 'plan' || G.card) return;
+    const hyp = forecast(G.hover);
+    const rec = hyp || G.base, base = G.base;
+    const pulse = 0.5 + 0.5 * Math.sin(G.t * 4);
+    for (let i = 0; i < S.N; i++) {
+      if (G.map.h[i] === S.RIVER || !rec.wet[i] || G.st.wet[i]) continue;
+      const x = tileX(i), y = tileY(i);
+      ctx.fillStyle = 'rgba(90,170,255,' + (0.22 + 0.12 * pulse) + ')';
+      ctx.fillRect(x, y, T, T);
+      ctx.setLineDash([6, 4]); ctx.strokeStyle = 'rgba(160,215,255,0.9)'; ctx.lineWidth = 2;
+      ctx.strokeRect(x + 3, y + 3, T - 6, T - 6); ctx.setLineDash([]);
+    }
+    if (hyp) for (let i = 0; i < S.N; i++) {
+      const x = tileX(i), y = tileY(i);
+      if (hyp.wet[i] && !base.wet[i]) { ctx.strokeStyle = 'rgba(255,140,60,' + (0.6 + 0.4 * pulse) + ')'; ctx.lineWidth = 3; ctx.strokeRect(x + 2, y + 2, T - 4, T - 4); }
+      if (!hyp.wet[i] && base.wet[i]) { ctx.strokeStyle = 'rgba(140,240,120,0.95)'; ctx.lineWidth = 3; ctx.strokeRect(x + 2, y + 2, T - 4, T - 4); }
+    }
+    // paths families will walk at dusk
+    ctx.fillStyle = 'rgba(160,255,140,0.9)';
+    for (const w of rec.walked) for (let k = 0; k < w.path.length; k++) {
+      const i = w.path[k];
+      const o = Math.sin(G.t * 6 - k) * 2;
+      ctx.fillRect(tileX(i) + T / 2 - 3, tileY(i) + T / 2 - 3 + o, 6, 6);
+    }
+    for (const k of rec.drowned) {
+      const hs = G.map.houses[k];
+      const bx = tileX(hs.i) + 2, by = tileY(hs.i) - 4 - pulse * 3;
+      ctx.fillStyle = '#c8322a'; ctx.beginPath(); ctx.arc(bx + 9, by + 9, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffe0c0'; ctx.lineWidth = 2; ctx.stroke();
+      text('!', bx + 9, by + 1, 16, '#fff', 'center');
+    }
+    if (hyp) {
+      const x = tileX(G.hover), y = tileY(G.hover);
+      if (G.use === 'raft') spr('dungeon', 66, x + T / 2, y + T / 2, T / 2, 0.75);
+      else { const ic = USE_INFO[G.use].icon; spr(ic[0], ic[1], x, y, T, 0.6); }
+    }
+    G.fcText = (hyp ? USE_INFO[G.use].name + ' on ' + S.coord(G.hover) + ': ' : 'Tonight as it stands: ') + forecastText(rec, hyp ? base : null);
+  }
+
   function drawHover() {
     if (G.hover < 0) return;
     const x = tileX(G.hover), y = tileY(G.hover);
@@ -470,6 +543,20 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawHeights() {
+    for (let i = 0; i < S.N; i++) {
+      const h = G.map.h[i]; if (h === S.RIVER || h === S.HILL) continue;
+      text(String(h), tileX(i) + 4, tileY(i) + T - 18, 16, '#fff6c8');
+    }
+  }
+  // two lines at most, smaller text if needed
+  function wrapClip(str, x, y, w, col) {
+    ctx.font = '16px KMini';
+    const words = str.split(' '); const lines = []; let line = '';
+    for (const wd of words) { const t = line ? line + ' ' + wd : wd; if (ctx.measureText(t).width > w && line) { lines.push(line); line = wd; } else line = t; }
+    if (line) lines.push(line);
+    lines.slice(0, 2).forEach((l, k) => text(k === 1 && lines.length > 2 ? l + '...' : l, x, y + k * 18, 16, col));
+  }
   function render() {
     ctx.fillStyle = '#1b1f2a'; ctx.fillRect(0, 0, VW, VH);
     if (!G.map) return;
@@ -490,9 +577,12 @@
     }
     drawFloats();
     drawGridLabels();
+    drawForecast();
     drawHover();
+    if (G.heights) drawHeights();
     text('LAST PLANK', OX, 16, 32, '#ffe9a8');
-    text(G.map.name, OX + 260, 24, 16, '#cfd8e6');
+    text(G.map.name, OX + 260, 10, 16, '#cfd8e6');
+    if (G.phase === 'plan' && G.fcText && !G.card) wrapClip(G.fcText, OX + 260, 30, 420, '#9fd8ff');
     drawPanel();
     drawUseBar();
     if (G.msgT > 0) text(G.msg, OX + MW / 2, OY + MH - 30, 16, '#ffd27a', 'center');
@@ -538,6 +628,7 @@
     else if (k === 'e') cycleUse(1);
     else if (k === 'z') undo();
     else if (k === 'r') startMap(G.mapIndex);
+    else if (k === 'h') G.heights = !G.heights;
     else if (k === 'tab') e.preventDefault();
   });
 

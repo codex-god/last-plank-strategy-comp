@@ -121,7 +121,7 @@
   // Returns one record per day: what stood that day, who walked at dusk,
   // what the night flood covered and who was lost or rafted out.
   function run(map, placements, upto) {
-    const last = upto || DAYS;
+    const last = upto === undefined ? DAYS : upto;
     const status = map.houses.map(() => 'home'); // home | walked | rafted | lost
     let wetPrev = new Uint8Array(N);
     for (let i = 0; i < N; i++) if (map.h[i] === RIVER) wetPrev[i] = 1;
