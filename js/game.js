@@ -62,15 +62,74 @@
   ctx.imageSmoothingEnabled = false;
 
   // ---------- state ----------
+  const USE_INFO = {
+    bridge: { name: 'Bridge', key: '1', icon: ['dungeon', 79],
+      tip: 'A walkway over water. At dusk, families with a dry road or bridge to the hill walk out.' },
+    levee: { name: 'Levee', key: '2', icon: ['town', 72],
+      tip: 'Lifts one tile by 2. The water does not vanish: it fills the next-lowest ground.' },
+    raft: { name: 'Raft', key: '3', icon: ['dungeon', 66],
+      tip: 'Tie it to a house. If that house floods, 2 of its people float to the hill.' },
+    fire: { name: 'Signal fire', key: '4', icon: ['town', 106],
+      tip: 'Burn the plank. The river rises +' + S.FIRE_WATER + ' tonight, but upstream sends ' + S.FIRE_PLANKS + ' extra planks in two dawns.' },
+  };
   const G = {
-    mapIndex: 0, map: null, hover: -1, t: 0,
-    deco: [],
+    mapIndex: 0, map: null, hover: -1, t: 0, deco: [],
+    phase: 'plan', day: 1, placements: [], use: 'bridge', st: null, planks: 1, msg: '', msgT: 0,
+    result: null,
   };
 
   function startMap(k) {
     G.mapIndex = k;
     G.map = S.parseMap(window.MAPS[k]);
     G.deco = makeDeco(G.map);
+    G.day = 1; G.placements = []; G.phase = 'plan'; G.result = null;
+    refresh();
+  }
+
+  function today() { return G.placements.filter(p => p.day === G.day); }
+  function refresh() {
+    G.st = S.stateAt(G.map, G.placements, G.day);
+    G.planks = S.planksForDay(G.placements, G.day) - today().length;
+    G.runSoFar = S.run(G.map, G.placements.filter(p => p.day < G.day), G.day - 1);
+  }
+  function say(m) { G.msg = m; G.msgT = 3; }
+
+  function place(i) {
+    if (G.phase !== 'plan' || i < 0) return false;
+    if (G.planks <= 0) { say('No planks left today. Press Space to end the day.'); return false; }
+    if (G.use === 'fire' && G.day > S.DAYS - 2) { say('Too late for a signal fire: the planks would arrive after the flood.'); return false; }
+    if (!S.canPlace(G.map, G.st, G.use, i)) { say(whyNot(G.use, i)); return false; }
+    G.placements.push({ day: G.day, use: G.use, i });
+    refresh();
+    return true;
+  }
+  function whyNot(use, i) {
+    const m = G.map;
+    if (m.h[i] === S.HILL) return 'The hill is already safe.';
+    if (G.st.struct[i]) return 'Something already stands on ' + S.coord(i) + '.';
+    const hs = m.houseAt[i];
+    if (use === 'raft') return hs < 0 ? 'Rafts are tied to houses.' : 'Nobody is home at the ' + m.houses[hs].name + ' house.';
+    if (hs >= 0) return 'That is a house. Rafts go on houses.';
+    if (use === 'levee') return 'A levee cannot stand in the river channel.';
+    if (use === 'fire') return 'A signal fire needs dry ground.';
+    return 'Cannot place that here.';
+  }
+  function undo() {
+    if (G.phase !== 'plan') return;
+    const t = today();
+    if (!t.length) return;
+    G.placements.splice(G.placements.lastIndexOf(t[t.length - 1]), 1);
+    refresh();
+  }
+  function endDay() {
+    if (G.phase !== 'plan') return;
+    if (G.day >= S.DAYS) { G.phase = 'over'; G.result = S.run(G.map, G.placements); return; }
+    G.day++;
+    refresh();
+  }
+  function cycleUse(dir) {
+    const k = S.USES.indexOf(G.use);
+    G.use = S.USES[(k + dir + S.USES.length) % S.USES.length];
   }
 
   // deterministic decoration: trees on the hill and high ground, tufts on meadows
@@ -169,18 +228,134 @@
     return where + '  ground height ' + h;
   }
 
+  function drawStanding(map, wet) {
+    for (let i = 0; i < S.N; i++) if (wet[i] && map.h[i] !== S.RIVER) drawWater(i, 0.82, 1);
+  }
+
+  function drawStructures(map, struct, alpha) {
+    for (let i = 0; i < S.N; i++) {
+      const s = struct[i]; if (!s) continue;
+      const x = tileX(i), y = tileY(i);
+      if (s === 'bridge') {
+        const horiz = (i % S.W > 0 && struct[i - 1] === 'bridge') || (i % S.W < S.W - 1 && struct[i + 1] === 'bridge') ||
+          !((i >= S.W && struct[i - S.W] === 'bridge') || (i < S.N - S.W && struct[i + S.W] === 'bridge'));
+        spr('dungeon', horiz ? 79 : 67, x, y, T, alpha);
+      } else if (s === 'levee') {
+        spr('town', 72, x, y, T, alpha);
+      } else if (s === 'raft') {
+        spr('dungeon', 66, x + T / 2, y + T / 2, T / 2, alpha);
+      }
+    }
+  }
+
+  function drawFires(day) {
+    for (const p of G.placements) if (p.use === 'fire' && p.day === day) {
+      const x = tileX(p.i), y = tileY(p.i);
+      spr('town', 106, x, y);
+      if (IMG.flame) {
+        const f = 1 + 0.12 * Math.sin(G.t * 12 + p.i);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(IMG.flame, x + T / 2 - 18 * f, y - 6 - 8 * f, 36 * f, 44 * f);
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      }
+    }
+  }
+
+  function drawHousesState(map, status, wet) {
+    for (const hs of map.houses) {
+      const x = tileX(hs.i), y = tileY(hs.i), st = status[hs.id];
+      if (st === 'lost') { spr('town', hs.id % 2 ? 63 : 67, x, y + 10, T, 0.35); continue; }
+      spr('town', hs.id % 2 ? 63 : 67, x, y);
+      if (st === 'home') badge(x + T - 14, y - 2, String(hs.people), '#ffe9a8');
+      else badge(x + T - 14, y - 2, 'v', '#9be38f');
+    }
+  }
+
+  function drawPanel() {
+    const px = 704, py = OY, pw = 240;
+    panel('panel', px, py, pw, MH);
+    text('DAY ' + G.day + ' OF ' + S.DAYS, px + 16, py + 14, 24, '#ffe9a8');
+    // planks
+    text('PLANKS', px + 16, py + 46, 16, '#f2dcb3');
+    for (let k = 0; k < G.planks; k++) spr('dungeon', 79, px + 90 + k * 30, py + 38, 32);
+    if (G.planks === 0) text('none left', px + 92, py + 46, 16, '#c9a77a');
+    // crest chart
+    text('RIVER, TILES OF WATER', px + 16, py + 80, 16, '#f2dcb3');
+    const maxV = Math.max.apply(null, G.map.crest) + S.FIRE_WATER;
+    for (let d = 1; d <= S.DAYS; d++) {
+      const fires = G.placements.filter(p => p.day === d && p.use === 'fire').length;
+      const v = G.map.crest[d - 1] + fires * S.FIRE_WATER;
+      const bh = Math.round(60 * v / maxV), bx = px + 18 + (d - 1) * 30, by = py + 164 - bh;
+      ctx.fillStyle = d === G.day ? '#7fd0ff' : d < G.day ? '#4a6a88' : '#5b8fc0';
+      ctx.fillRect(bx, by, 22, bh);
+      if (fires) { ctx.fillStyle = '#ff9a3c'; ctx.fillRect(bx, by, 22, Math.round(60 * fires * S.FIRE_WATER / maxV)); }
+      text(String(v), bx + 11, by - 16, 16, d === G.day ? '#fff' : '#d8c6a4', 'center');
+      text(String(d), bx + 11, py + 168, 16, d === G.day ? '#ffe9a8' : '#a88c66', 'center');
+    }
+    // families
+    text('FAMILIES', px + 16, py + 194, 16, '#f2dcb3');
+    const status = G.st.status;
+    G.map.houses.forEach((hs, k) => {
+      const y = py + 214 + k * 20, st = status[hs.id];
+      const col = st === 'lost' ? '#e08070' : st === 'home' ? '#fff3d6' : '#9be38f';
+      const lab = st === 'home' ? 'at home' : st === 'walked' ? 'on the hill' : st === 'rafted' ? 'rafted out' : 'lost';
+      text(hs.name + ' ' + hs.people, px + 16, y, 16, col);
+      text(lab, px + pw - 16, y, 16, col, 'right');
+    });
+    let safe = 0, lost = 0;
+    G.map.houses.forEach(hs => { const st = status[hs.id]; if (st === 'walked') safe += hs.people; if (st === 'rafted') safe += Math.min(S.RAFT_SEATS, hs.people); });
+    lost = G.runSoFar && G.runSoFar.days.length ? G.runSoFar.days[G.runSoFar.days.length - 1].lost : 0;
+    text('SAFE ' + safe + '   LOST ' + lost + '   OF ' + G.map.total, px + 16, py + MH - 34, 16, '#ffe9a8');
+  }
+
+  function drawUseBar() {
+    S.USES.forEach((u, k) => {
+      const x = OX + k * 120, y = 566, sel = G.use === u;
+      panel(sel ? 'panelYellow' : 'panelPressed', x, y, 112, 56);
+      const ic = USE_INFO[u].icon; spr(ic[0], ic[1], x + 8, y + 8, 40);
+      text(USE_INFO[u].key, x + 98, y + 6, 16, sel ? '#3a2a10' : '#f2dcb3', 'right');
+      text(USE_INFO[u].name.split(' ').pop(), x + 52, y + 28, 16, sel ? '#3a2a10' : '#fff3d6');
+    });
+    const tip = USE_INFO[G.use].tip;
+    wrap(tip, OX + 488, 568, 456, 16, '#cfd8e6');
+  }
+  function wrap(str, x, y, w, size, col) {
+    ctx.font = size + 'px KMini';
+    const words = str.split(' '); let line = '', yy = y;
+    for (const wd of words) {
+      const t = line ? line + ' ' + wd : wd;
+      if (ctx.measureText(t).width > w && line) { text(line, x, yy, size, col); line = wd; yy += size + 4; }
+      else line = t;
+    }
+    if (line) text(line, x, yy, size, col);
+    return yy + size + 4;
+  }
+
   function render() {
     ctx.fillStyle = '#1b1f2a'; ctx.fillRect(0, 0, VW, VH);
     if (!G.map) return;
+    const st = G.phase === 'over' ? { wet: G.result.finalWet, struct: S.structures(G.map, G.placements), status: G.result.status } : G.st;
     drawTerrain(G.map);
-    drawDeco(G.map);
-    drawHouses(G.map);
+    for (let i = 0; i < S.N; i++) if (G.deco[i] >= 0 && !st.struct[i]) spr('town', G.deco[i], tileX(i), tileY(i));
+    drawStanding(G.map, st.wet);
+    drawStructures(G.map, st.struct);
+    drawFires(G.day);
+    drawHousesState(G.map, st.status, st.wet);
     drawGridLabels();
     drawHover();
     text('LAST PLANK', OX, 16, 32, '#ffe9a8');
     text(G.map.name, OX + 260, 24, 16, '#cfd8e6');
-    panel('panel', 704, OY, 240, MH);
-    if (G.hover >= 0) text(describeTile(G.hover), OX, 572, 16, '#cfd8e6');
+    drawPanel();
+    drawUseBar();
+    if (G.msgT > 0) text(G.msg, OX + MW / 2, OY + MH - 30, 16, '#ffd27a', 'center');
+    else if (G.hover >= 0) text(describeTile(G.hover), OX + 4, OY + MH - 24, 16, '#fff3d6');
+    if (G.phase === 'over') {
+      ctx.fillStyle = 'rgba(10,14,24,0.7)'; ctx.fillRect(OX, OY, MW, MH);
+      text('THE CREST HAS PASSED', OX + MW / 2, OY + 180, 32, '#ffe9a8', 'center');
+      text(G.result.saved + ' of ' + G.map.total + ' people safe', OX + MW / 2, OY + 230, 24, '#fff', 'center');
+      text('Press R to try again', OX + MW / 2, OY + 280, 16, '#cfd8e6', 'center');
+    }
   }
 
   // ---------- input ----------
@@ -195,12 +370,35 @@
   }
   cv.addEventListener('mousemove', e => { G.hover = tileAt(toView(e)); });
   cv.addEventListener('mouseleave', () => { G.hover = -1; });
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('mousedown', e => {
+    cv.focus();
+    const p = toView(e);
+    if (e.button === 2) { cycleUse(1); return; }
+    for (let k = 0; k < S.USES.length; k++) {
+      const x = OX + k * 120, y = 566;
+      if (p.x >= x && p.x < x + 112 && p.y >= y && p.y < y + 56) { G.use = S.USES[k]; return; }
+    }
+    const i = tileAt(p);
+    if (i >= 0) place(i);
+  });
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (k === ' ' || k === 'enter') { e.preventDefault(); endDay(); }
+    else if (k >= '1' && k <= '4') G.use = S.USES[+k - 1];
+    else if (k === 'q') cycleUse(-1);
+    else if (k === 'e') cycleUse(1);
+    else if (k === 'z') undo();
+    else if (k === 'r') startMap(G.mapIndex);
+    else if (k === 'tab') e.preventDefault();
+  });
 
   // ---------- loop ----------
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     G.t += dt;
+    if (G.msgT > 0) G.msgT -= dt;
     render();
     requestAnimationFrame(frame);
   }
